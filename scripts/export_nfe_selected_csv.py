@@ -18,6 +18,7 @@ HISTORY_FILE = DATA_DIR / "models" / "annotations_history.json"
 COMPLETO_CSV = DATA_DIR / "ceap_documentos_completo.csv"
 CORRECOES_SITE = DATA_DIR / "labeling" / "correcoes_site.csv"
 DESKTOP_META_20K = DESKTOP_DIR / "validacao_nfe_meta_20k"
+ARCFACE_REPORT = DATA_DIR / "reports" / "importacao_nfe_arcface_95.json"
 
 CSV_HEADER = [
     "doc_id",
@@ -66,12 +67,21 @@ def main():
     novas_selecionadas = desktop_ids.union(site_ids)
     print(f"Total combinado de NF-e selecionadas nesta etapa: {len(novas_selecionadas):,}")
 
-    # 3. Obter todas as NF-e do histórico (20.232)
+    # 2.1 Obter IDs do lote ArcFace 95 a partir da comparação com o backup
+    bak_file = DATA_DIR / "models" / "annotations_history.json.bak_pre_arcface95"
+    prev_nfe_ids = set()
+    if bak_file.exists():
+        with open(bak_file, "r", encoding="utf-8") as f:
+            bak_h = json.load(f)
+        prev_nfe_ids = {k.replace(".pdf", "") for k, v in bak_h.items() if v == "nfe"}
+    
+    # 3. Obter todas as NF-e do histórico
     with open(HISTORY_FILE, "r", encoding="utf-8") as f:
         history = json.load(f)
     norm_hist = {k.replace(".pdf", ""): v for k, v in history.items()}
     all_nfe_ids = set(k for k, v in norm_hist.items() if v == "nfe")
-    print(f"Total de NF-e no histórico completo: {len(all_nfe_ids):,}")
+    arcface_ids = all_nfe_ids - prev_nfe_ids
+    print(f"Total de NF-e no histórico completo: {len(all_nfe_ids):,} ({len(arcface_ids):,} vindas do ArcFace >= 0.95)")
 
     # 4. Ler metadados do ceap_documentos_completo.csv
     print("\nLendo metadados completos de ceap_documentos_completo.csv...")
@@ -132,17 +142,22 @@ def main():
                 origem = "validacao_desktop_meta_20k"
             elif d_id in site_ids:
                 origem = "validacao_site"
+            elif d_id in arcface_ids:
+                origem = "arcface_sim_95"
             else:
                 origem = "base_historica"
             writer.writerow(format_row(d_id, origem))
 
     print(f"[OK] {out_selecionadas.name} salvo com {len(all_nfe_ids):,} linhas ({out_selecionadas.stat().st_size / (1024*1024):.2f} MB)")
 
-    # 7. Manter também data/ceap_nfe_todas_20k.csv como sinônimo explícito
+    # 7. Manter data/ceap_nfe_todas_62k.csv e data/ceap_nfe_todas_20k.csv como sinônimos
+    out_62k = DATA_DIR / "ceap_nfe_todas_62k.csv"
+    import shutil
+    shutil.copyfile(out_selecionadas, out_62k)
+    print(f"[OK] {out_62k.name} salvo com {len(all_nfe_ids):,} linhas.")
+
     out_todas = DATA_DIR / "ceap_nfe_todas_20k.csv"
-    if out_todas != out_selecionadas:
-        import shutil
-        shutil.copyfile(out_selecionadas, out_todas)
+    shutil.copyfile(out_selecionadas, out_todas)
     print(f"[OK] {out_todas.name} sincronizado com {len(all_nfe_ids):,} linhas.")
 
     # 8. Guardar lote recente (2.494 docs) em arquivo específico

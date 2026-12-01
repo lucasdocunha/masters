@@ -1,0 +1,61 @@
+{
+  "timestamp": "2026-11-30 22:47:53",
+  "metodo": "ArcFace metric learning 128D - Cosine Similarity >= 0.95",
+  "limiar_similaridade": 0.95,
+  "total_documentos_sim_ge_95": 62306,
+  "ja_rotulados_nfe": 19743,
+  "conflitos_preservados": [
+    {
+      "doc_id": "7454199",
+      "classe": "nfse",
+      "similaridade": 0.9808235168457031
+    }
+  ],
+  "novos_anotados_nfe": 42562,
+  "total_historico_anterior": 146022,
+  "total_nfe_anterior": 20232,
+  "total_historico_novo": 188584,
+  "total_nfe_novo": 62794,
+  "amostras_novas_top10": [
+    {
+      "doc_id": "6842368",
+      "similaridade": 0.9989321231842041
+    },
+    {
+      "doc_id": "6180246",
+      "similaridade": 0.9986367225646973
+    },
+    {
+      "doc_id": "5597612",
+      "similaridade": 0.9986050128936768
+    },
+    {
+      "doc_id": "5894645",
+      "similaridade": 0.9985531568527222
+    },
+    {
+      "doc_id": "5494243",
+      "similaridade": 0.998486340045929
+    },
+    {
+      "doc_id": "5495358",
+      "similaridade": 0.9984557628631592
+    },
+    {
+      "doc_id": "6201353",
+      "similaridade": 0.9983720779418945
+    },
+    {
+      "doc_id": "6115655",
+      "similaridade": 0.9983426928520203
+    },
+    {
+      "doc_id": "6567937",
+      "similaridade": 0.9983372688293457
+    },
+    {
+      "doc_id": "6009660",
+      "similaridade": 0.9983112215995789
+    }
+  ]
+}

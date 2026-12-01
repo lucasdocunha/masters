@@ -21,6 +21,7 @@ data/accepted_*.json
 data/rejected_*.json
 data/seeds_*.json
 *.backup*
+*.bak*
 data/latent_vectors_*
 data/clusters_*.json
 data/distant_clusters.json
