@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from dados.gvqa.collator import mask_assistant_labels, verify_dataset_geometry
+from dados.gvqa.collator import (
+    JsonlGvqaDataset,
+    mask_all_assistant_turns,
+    mask_assistant_labels,
+    verify_dataset_geometry,
+)
 from dados.gvqa.dataset_builder import GvqaDatasetConfig
 from dados.gvqa.label_studio import (
     build_label_studio_xml,
@@ -223,3 +228,81 @@ def test_collator_masking_and_geometry_verification(tmp_path: Path):
     assert verify_dataset_geometry(tmp_path, factor=28, min_pixels=200704, max_pixels=1605632) is not None
     with pytest.raises(ValueError, match="Divergência geométrica"):
         verify_dataset_geometry(tmp_path, factor=28, min_pixels=200704, max_pixels=800000)
+
+
+def test_mask_all_assistant_turns_multi_turn_and_padding():
+    # header=[99, 100], im_end=7, pad=0
+    ids = [1, 2, 99, 100, 10, 11, 7, 5, 3, 99, 100, 20, 7, 5, 0, 0]
+    labels = mask_all_assistant_turns(ids, assistant_header_ids=[99, 100], end_token_id=7, pad_token_id=0)
+    expected = [-100] * len(ids)
+    for i in (4, 5, 6, 11, 12):
+        expected[i] = ids[i]
+    assert labels == expected
+
+
+def test_mask_all_assistant_turns_single_turn_matches_legacy_up_to_im_end():
+    ids = [1, 2, 99, 100, 10, 20, 30, 7, 5, 0, 0]
+    new = mask_all_assistant_turns(ids, assistant_header_ids=[99, 100], end_token_id=7, pad_token_id=0)
+    legacy = mask_assistant_labels(ids, assistant_header_ids=[99, 100], pad_token_id=0)
+    # Única diferença: o token após <|im_end|> (o "\n") não é mais supervisionado.
+    assert new[:8] == legacy[:8]
+    assert new[8] == -100 and legacy[8] == 5
+
+
+def _rec(doc_id: str, task: str, answer: str = "x", page: int = 1) -> dict:
+    return {
+        "messages": [
+            {"role": "system", "content": "SYS"},
+            {"role": "user", "content": f"<image>pergunta {task}"},
+            {"role": "assistant", "content": answer},
+        ],
+        "images": [f"images/{doc_id}_p{page}.png"],
+        "task": task,
+        "doc_id": doc_id,
+        "page": page,
+        "image_width": 28 * 32,
+        "image_height": 28 * 32,  # 1024 tokens visuais
+    }
+
+
+def _write_jsonl(path: Path, recs: list[dict]) -> Path:
+    path.write_text("\n".join(json.dumps(r) for r in recs) + "\n", encoding="utf-8")
+    return path
+
+
+_PAGE_TASKS = ["document_kie", "items_kie"] + ["gvqa_qa"] * 5
+
+
+def test_group_by_image_splits_kie_and_qa(tmp_path: Path):
+    recs = [_rec(d, t) for d in ("a", "b") for t in _PAGE_TASKS]
+    path = _write_jsonl(tmp_path / "train.jsonl", recs)
+
+    flat = JsonlGvqaDataset(path)
+    assert len(flat) == 14
+
+    ds = JsonlGvqaDataset(path, group_by_image=True, max_seq_len=8192)
+    assert len(ds) == 4
+    tasks = [set(ds[i]["task"].split("+")) for i in range(len(ds))]
+    assert tasks.count({"document_kie", "items_kie"}) == 2
+    assert tasks.count({"gvqa_qa"}) == 2
+
+    item = ds[1]
+    roles = [m["role"] for m in item["messages"]]
+    assert roles == ["system"] + ["user", "assistant"] * 5
+    assert item["_image_path"].endswith("a_p1.png")
+
+
+def test_group_by_image_respects_budget_and_filters(tmp_path: Path):
+    long_answer = "y" * 2500  # ~1000 tokens estimados
+    recs = [_rec("a", "gvqa_qa", long_answer) for _ in range(4)]
+    path = _write_jsonl(tmp_path / "train.jsonl", recs)
+    # 1024 visuais + ~1000/turno, orçamento 3000 - 256 → 1 turno por conversa
+    ds = JsonlGvqaDataset(path, group_by_image=True, max_seq_len=3000)
+    assert len(ds) == 4
+
+    recs = [_rec(d, t) for d in ("a", "b") for t in _PAGE_TASKS]
+    path = _write_jsonl(tmp_path / "train2.jsonl", recs)
+    ds = JsonlGvqaDataset(path, group_by_image=True, allowed_tasks=["gvqa_qa"])
+    assert len(ds) == 2
+    ds = JsonlGvqaDataset(path, group_by_image=True, max_samples=3)
+    assert len(ds) == 3

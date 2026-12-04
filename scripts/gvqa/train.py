@@ -131,6 +131,7 @@ def main() -> None:
     parser.add_argument("--dataset-dir", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--resume-from-checkpoint", type=str, default=None)
+    parser.add_argument("--max-steps", type=int, default=None, help="Interrompe após N passos (benchmark)")
     parser.add_argument("--local_rank", type=int, default=-1, help="Passado pelo DeepSpeed/torchrun")
     args = parser.parse_args()
 
@@ -157,13 +158,25 @@ def main() -> None:
         min_pixels=min_pixels,
         max_pixels=max_pixels,
         trust_remote_code=cfg["model"].get("trust_remote_code", True),
+        use_fast=bool(data_cfg.get("use_fast_processor", True)),
     )
+
+    max_seq_len = int(data_cfg.get("max_seq_len", 8192))
+    grouping_kwargs: dict[str, Any] = {
+        "group_by_image": bool(data_cfg.get("group_by_image", False)),
+        "max_seq_len": max_seq_len,
+        "factor": factor,
+        "chars_per_token": float(data_cfg.get("group_chars_per_token", 2.5)),
+        "margin": int(data_cfg.get("group_token_margin", 256)),
+        "seed": int(cfg.get("seed", 42)),
+    }
 
     train_dataset = JsonlGvqaDataset(
         dataset_dir / data_cfg.get("train_file", "train.jsonl"),
         image_root=dataset_dir,
         allowed_tasks=data_cfg.get("allowed_tasks"),
         max_samples=data_cfg.get("max_train_samples"),
+        **grouping_kwargs,
     )
     val_path = dataset_dir / data_cfg.get("val_file", "val.jsonl")
     eval_dataset = (
@@ -172,14 +185,21 @@ def main() -> None:
             image_root=dataset_dir,
             allowed_tasks=data_cfg.get("allowed_tasks"),
             max_samples=data_cfg.get("max_val_samples"),
+            **grouping_kwargs,
         )
         if val_path.exists()
         else None
     )
 
+    print(
+        f"[dados] treino: {len(train_dataset)} itens"
+        + (f" | validação: {len(eval_dataset)} itens" if eval_dataset is not None else "")
+        + (" (agrupados por imagem)" if grouping_kwargs["group_by_image"] else "")
+    )
+
     collator = Qwen25VLDataCollator(
         processor=processor,
-        max_seq_len=int(data_cfg.get("max_seq_len", 8192)),
+        max_seq_len=max_seq_len,
     )
 
     output_dir = Path(train_cfg["output_dir"])
@@ -209,6 +229,8 @@ def main() -> None:
             train_cfg.get("warmup_steps", train_cfg.get("warmup_ratio", 0.03))
         )
 
+    num_workers = int(train_cfg.get("dataloader_num_workers", 4))
+
     # Instancia TrainingArguments ANTES de _build_model (necessário p/ ZeRO-3 sharded init em 32B/72B)
     training_args = TrainingArguments(
         output_dir=str(output_dir),
@@ -225,7 +247,11 @@ def main() -> None:
         tf32=bool(train_cfg.get("tf32", True)),
         gradient_checkpointing=bool(train_cfg.get("gradient_checkpointing", True)),
         gradient_checkpointing_kwargs={"use_reentrant": False},
-        dataloader_num_workers=int(train_cfg.get("dataloader_num_workers", 4)),
+        dataloader_num_workers=num_workers,
+        dataloader_pin_memory=bool(train_cfg.get("dataloader_pin_memory", True)),
+        dataloader_persistent_workers=bool(train_cfg.get("dataloader_persistent_workers", True)) and num_workers > 0,
+        dataloader_prefetch_factor=int(train_cfg.get("dataloader_prefetch_factor", 4)) if num_workers > 0 else None,
+        max_steps=args.max_steps if args.max_steps is not None else -1,
         logging_steps=int(train_cfg.get("logging_steps", 20)),
         eval_strategy=eval_strategy,
         eval_steps=int(train_cfg.get("eval_steps", 500)) if eval_strategy == "steps" else None,

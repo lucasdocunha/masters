@@ -11,6 +11,8 @@ Características principais:
 from __future__ import annotations
 
 import json
+import random
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +72,86 @@ def mask_assistant_labels(
     return labels
 
 
+def mask_all_assistant_turns(
+    input_ids: list[int],
+    assistant_header_ids: list[int],
+    end_token_id: int,
+    pad_token_id: int | None = None,
+) -> list[int]:
+    """Rotula todos os turnos do assistente (do fim de cada cabeçalho até o ``<|im_end|>`` inclusive).
+
+    Com um único turno, equivale a :func:`mask_assistant_labels` (o trecho final após ``<|im_end|>``,
+    tipicamente ``\\n`` e padding, fica mascarado).
+    """
+    labels = [-100] * len(input_ids)
+    h_len = len(assistant_header_ids)
+    if h_len == 0:
+        return labels
+    i = 0
+    n = len(input_ids)
+    while i <= n - h_len:
+        if input_ids[i : i + h_len] != assistant_header_ids:
+            i += 1
+            continue
+        j = i + h_len
+        while j < n:
+            tok = input_ids[j]
+            if pad_token_id is not None and tok == pad_token_id and tok != end_token_id:
+                break
+            labels[j] = tok
+            if tok == end_token_id:
+                j += 1
+                break
+            j += 1
+        i = j
+    return labels
+
+
+_KIE_TASKS = frozenset({"document_kie", "items_kie"})
+
+
+def _estimate_tokens(rec: dict[str, Any], factor: int, chars_per_token: float) -> tuple[int, int]:
+    """Retorna ``(tokens_visuais, tokens_texto_estimados)`` de um registro."""
+    w = int(rec.get("image_width") or 0)
+    h = int(rec.get("image_height") or 0)
+    visual = (w * h) // (factor * factor) if w and h else 0
+    chars = sum(len(m["content"]) for m in rec["messages"] if m["role"] != "system" and isinstance(m["content"], str))
+    return visual, int(chars / chars_per_token) + 16  # +16: cabeçalhos de turno
+
+
+def _pack_conversations(
+    entries: list[tuple[int, dict[str, Any]]],
+    *,
+    max_seq_len: int,
+    factor: int,
+    chars_per_token: float,
+    margin: int,
+) -> list[list[int]]:
+    """Separa os registros de uma página em conversas KIE e QA, respeitando o orçamento de tokens."""
+    kie = [(off, rec) for off, rec in entries if rec.get("task") in _KIE_TASKS]
+    qa = [(off, rec) for off, rec in entries if rec.get("task") not in _KIE_TASKS]
+    budget = max_seq_len - margin
+    groups: list[list[int]] = []
+    for bucket in (kie, qa):
+        if not bucket:
+            continue
+        sys_chars = len(bucket[0][1]["messages"][0]["content"]) if bucket[0][1]["messages"][0]["role"] == "system" else 0
+        visual, _ = _estimate_tokens(bucket[0][1], factor, chars_per_token)
+        base = visual + int(sys_chars / chars_per_token)
+        cur: list[int] = []
+        used = base
+        for off, rec in bucket:
+            _, txt = _estimate_tokens(rec, factor, chars_per_token)
+            if cur and used + txt > budget:
+                groups.append(cur)
+                cur, used = [], base
+            cur.append(off)
+            used += txt
+        if cur:
+            groups.append(cur)
+    return groups
+
+
 def format_qwen_messages(record: dict[str, Any], pil_image: Image.Image) -> list[dict[str, Any]]:
     """Converte um registro JSONL (``<image>...``) para a estrutura multimodal do Qwen2.5-VL."""
     formatted: list[dict[str, Any]] = []
@@ -99,36 +181,90 @@ class JsonlGvqaDataset:
         image_root: str | Path | None = None,
         allowed_tasks: list[str] | None = None,
         max_samples: int | None = None,
+        group_by_image: bool = False,
+        max_seq_len: int = 8192,
+        factor: int = QWEN25_FACTOR,
+        chars_per_token: float = 2.5,
+        margin: int = 256,
+        seed: int = 42,
     ) -> None:
         self.jsonl_path = Path(jsonl_path)
         self.image_root = Path(image_root) if image_root is not None else self.jsonl_path.parent
-        self.offsets: list[int] = []
+        self.group_by_image = group_by_image
+        self.seed = seed
+        # Cada item do dataset é uma lista de offsets (1 registro, ou vários da mesma página)
+        self.groups: list[list[int]] = []
         allowed = set(allowed_tasks) if allowed_tasks else None
 
+        pending_key: tuple[Any, ...] | None = None
+        pending: list[tuple[int, dict[str, Any]]] = []
+
+        def flush() -> None:
+            if pending:
+                self.groups.extend(
+                    _pack_conversations(
+                        pending,
+                        max_seq_len=max_seq_len,
+                        factor=factor,
+                        chars_per_token=chars_per_token,
+                        margin=margin,
+                    )
+                )
+                pending.clear()
+
+        def full() -> bool:
+            return max_samples is not None and len(self.groups) >= max_samples
+
         with open(self.jsonl_path, "rb") as f:
-            while True:
+            while not full():
                 pos = f.tell()
                 raw = f.readline()
                 if not raw:
                     break
                 if not raw.strip():
                     continue
-                if allowed is not None:
-                    rec = json.loads(raw.decode("utf-8"))
-                    if rec.get("task") not in allowed:
-                        continue
-                self.offsets.append(pos)
-                if max_samples is not None and len(self.offsets) >= max_samples:
-                    break
+                if allowed is None and not group_by_image:
+                    self.groups.append([pos])
+                    continue
+                rec = json.loads(raw.decode("utf-8"))
+                if allowed is not None and rec.get("task") not in allowed:
+                    continue
+                if not group_by_image:
+                    self.groups.append([pos])
+                    continue
+                key = (rec.get("doc_id"), rec.get("page"), rec["images"][0])
+                if key != pending_key:
+                    flush()
+                    pending_key = key
+                pending.append((pos, rec))
+            if not full():
+                flush()
+        if max_samples is not None:
+            del self.groups[max_samples:]
+
+    @property
+    def offsets(self) -> list[int]:
+        """Primeiro offset de cada item (compatibilidade com o modo sem agrupamento)."""
+        return [g[0] for g in self.groups]
 
     def __len__(self) -> int:
-        return len(self.offsets)
+        return len(self.groups)
+
+    def _read(self, f: Any, offset: int) -> dict[str, Any]:
+        f.seek(offset)
+        return json.loads(f.readline().decode("utf-8"))
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
+        offsets = self.groups[idx]
         with open(self.jsonl_path, "rb") as f:
-            f.seek(self.offsets[idx])
-            raw = f.readline().decode("utf-8")
-        rec = json.loads(raw)
+            recs = [self._read(f, off) for off in offsets]
+        rec = recs[0]
+        if len(recs) > 1:
+            rng = random.Random(f"{self.seed}:{rec.get('doc_id')}:{rec.get('page')}:{offsets[0]}")
+            rng.shuffle(recs)
+            system = [m for m in recs[0]["messages"] if m["role"] == "system"][:1]
+            turns = [m for r in recs for m in r["messages"] if m["role"] != "system"]
+            rec = {**recs[0], "messages": system + turns, "task": "+".join(r["task"] for r in recs)}
         img_rel = rec["images"][0]
         rec["_image_path"] = str((self.image_root / img_rel).resolve())
         return rec
@@ -148,6 +284,8 @@ class Qwen25VLDataCollator:
         tokenizer = processor.tokenizer
         self.pad_token_id = tokenizer.pad_token_id
         self.assistant_header_ids = tokenizer.encode(assistant_header, add_special_tokens=False)
+        self.end_token_id = tokenizer.convert_tokens_to_ids("<|im_end|>")
+        self._n_truncated = 0
 
     def __call__(self, batch: list[dict[str, Any]]) -> dict[str, Any]:
         import torch
@@ -177,10 +315,19 @@ class Qwen25VLDataCollator:
         )
 
         input_ids_tensor = model_inputs["input_ids"]
+        if input_ids_tensor.shape[1] >= self.max_seq_len:
+            self._n_truncated += 1
+            if self._n_truncated in (1, 10, 100) or self._n_truncated % 1000 == 0:
+                warnings.warn(
+                    f"[collator] batch atingiu max_seq_len={self.max_seq_len} ({self._n_truncated}x neste worker); "
+                    "turnos finais podem ter sido truncados.",
+                    stacklevel=2,
+                )
         masked_rows = [
-            mask_assistant_labels(
+            mask_all_assistant_turns(
                 row.tolist(),
                 self.assistant_header_ids,
+                end_token_id=self.end_token_id,
                 pad_token_id=self.pad_token_id,
             )
             for row in input_ids_tensor

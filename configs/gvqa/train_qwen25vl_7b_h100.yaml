@@ -13,13 +13,14 @@ data:
   max_pixels: 1605632
   max_seq_len: 8192
   allowed_tasks: null   # null = todas (document_kie, items_kie, gvqa_qa)
+  group_by_image: true     # junta as tarefas da mesma página em conversas multi-turno (KIE | QA): a imagem é codificada 2x em vez de ~7x
   max_train_samples: null
-  max_val_samples: 2000
+  max_val_samples: 500
 
 model:
   name_or_path: "Qwen/Qwen2.5-VL-7B-Instruct"
   torch_dtype: "bfloat16"
-  attn_implementation: "sdpa"
+  attn_implementation: "flash_attention_2"   # cai para sdpa se flash_attn não estiver instalado
   trust_remote_code: true
 
 training:
@@ -38,10 +39,10 @@ training:
   bf16: true
   tf32: true
   gradient_checkpointing: true
-  dataloader_num_workers: 4
+  dataloader_num_workers: 8
   logging_steps: 20
   eval_strategy: "steps"
-  eval_steps: 500
+  eval_steps: 1000
   save_strategy: "steps"
   save_steps: 500
   save_total_limit: 3
