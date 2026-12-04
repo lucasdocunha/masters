@@ -73,35 +73,54 @@ def render_sanity_overlays(dataset_dir: Path, n_samples: int = 5) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Construtor de dataset multi-tarefa GVQA (NF-e)")
+    parser = argparse.ArgumentParser(
+        description="Construtor de dataset multi-tarefa GVQA (NF-e). Padrão: smoke test (100 docs + 10 overlays). Use --full para o lote completo."
+    )
     parser.add_argument("-c", "--config", type=Path, default=Path("configs/gvqa/dataset_nfe_50k.yaml"))
     parser.add_argument("--synth-dir", type=Path, default=None, help="Sobrescreve synth_dir do YAML")
     parser.add_argument("--out-dir", type=Path, default=None, help="Sobrescreve out_dir do YAML")
     parser.add_argument("--workers", type=int, default=None)
-    parser.add_argument("--limit", type=int, default=None, help="Limita nº de documentos (smoke test)")
+    parser.add_argument("--full", action="store_true", help="Processa o lote completo (desliga o smoke test padrão de 100 docs)")
+    parser.add_argument("--limit", type=int, default=None, help="Limita nº de documentos (padrão sem --full: 100)")
     parser.add_argument("--pages", choices=["first", "all"], default=None)
-    parser.add_argument("--render-sanity", type=int, default=0, help="Salva N imagens com overlay das bboxes")
+    parser.add_argument("--render-sanity", type=int, default=None, help="Salva N overlays com bboxes (padrão: 10 no smoke, 20 no --full)")
     args = parser.parse_args()
 
     raw_cfg = yaml.safe_load(args.config.read_text(encoding="utf-8")) if args.config.exists() else {}
     raw_cfg.setdefault("synth_dir", str(SYNTH_NFE_DIR))
+
+    is_smoke = (not args.full) and (args.limit is None)
     if args.synth_dir is not None:
         raw_cfg["synth_dir"] = str(args.synth_dir)
     if args.out_dir is not None:
         raw_cfg["out_dir"] = str(args.out_dir)
+    elif is_smoke:
+        # No smoke test padrão, grava em pasta separada (*_mini) para não sujar o lote completo
+        base_out = str(raw_cfg.get("out_dir", "/datasets/Images/nfe_sinteticas_gvqa")).rstrip("/")
+        raw_cfg["out_dir"] = f"{base_out}_mini"
+
     if args.workers is not None:
         raw_cfg["workers"] = args.workers
-    if args.limit is not None:
-        raw_cfg["limit"] = args.limit
+    if args.full:
+        raw_cfg["limit"] = None
+    elif args.limit is not None:
+        raw_cfg["limit"] = args.limit if args.limit > 0 else None
+    else:
+        raw_cfg["limit"] = 100
+
     if args.pages is not None:
         raw_cfg["pages"] = args.pages
+
+    render_sanity = args.render_sanity if args.render_sanity is not None else (20 if args.full else 10)
+    mode_label = "LOTE COMPLETO (--full)" if args.full else f"SMOKE TEST (limit={raw_cfg['limit']})"
+    print(f"=== build_dataset [{mode_label}] | in={raw_cfg['synth_dir']} -> out={raw_cfg['out_dir']} ===")
 
     cfg = GvqaDatasetConfig(**raw_cfg)
     info = build_gvqa_dataset(cfg)
     print(json.dumps(info, ensure_ascii=False, indent=2))
 
-    if args.render_sanity > 0:
-        render_sanity_overlays(Path(cfg.out_dir), n_samples=args.render_sanity)
+    if render_sanity > 0:
+        render_sanity_overlays(Path(cfg.out_dir), n_samples=render_sanity)
 
 
 if __name__ == "__main__":

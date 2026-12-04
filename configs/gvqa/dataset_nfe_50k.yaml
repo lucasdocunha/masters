@@ -5,7 +5,7 @@
 #   uv run python scripts/gvqa/build_dataset.py --config configs/gvqa/dataset_nfe_50k.yaml
 
 synth_dir: "/datasets/Images/nfe_sinteticas"
-out_dir: "/media/ssd2/lucas.ocunha/gvqa_nfe/dataset_nfe_50k"
+out_dir: "/datasets/Images/nfe_sinteticas_gvqa"
 doctypes:
   - danfe
   - nfe_portal

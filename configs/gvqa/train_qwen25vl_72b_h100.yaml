@@ -4,7 +4,7 @@ experiment_name: "qwen25vl_72b_nfe_gvqa_h100"
 seed: 42
 
 data:
-  dataset_dir: "/media/ssd2/lucas.ocunha/gvqa_nfe/dataset_nfe_50k"
+  dataset_dir: "/datasets/Images/nfe_sinteticas_gvqa"
   train_file: "train.jsonl"
   val_file: "val.jsonl"
   factor: 28
