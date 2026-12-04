@@ -50,6 +50,7 @@ export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 export PYTHONUNBUFFERED=1
 export TOKENIZERS_PARALLELISM=false
 export NCCL_IB_DISABLE="${NCCL_IB_DISABLE:-0}"
+export DS_BUILD_OPS=0
 export PYTHONPATH="${REPO_DIR}/src:${PYTHONPATH:-}"
 if [[ -n "${HF_HOME:-}" ]]; then
     export HF_HOME

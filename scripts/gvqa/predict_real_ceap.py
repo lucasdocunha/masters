@@ -146,7 +146,14 @@ class _VllmInferenceEngine:
         min_pixels: int,
         max_pixels: int,
         tensor_parallel_size: int,
+        max_model_len: int = 12288,
+        gpu_memory_utilization: float = 0.90,
+        enforce_eager: bool = True,
     ) -> None:
+        if enforce_eager:
+            import os
+
+            os.environ.setdefault("VLLM_TORCH_COMPILE_LEVEL", "0")
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
         from vllm.lora.request import LoRARequest
@@ -158,6 +165,9 @@ class _VllmInferenceEngine:
         self.llm = LLM(
             model=model_name,
             tensor_parallel_size=tensor_parallel_size,
+            max_model_len=max_model_len,
+            gpu_memory_utilization=gpu_memory_utilization,
+            enforce_eager=enforce_eager,
             enable_lora=adapter_path is not None,
             max_lora_rank=64,
             limit_mm_per_prompt={"image": 1},
@@ -288,6 +298,13 @@ def main() -> None:
     parser.add_argument("--model-version", type=str, default=None)
     parser.add_argument("--backend", choices=["hf", "vllm"], default="vllm")
     parser.add_argument("--tensor-parallel-size", type=int, default=1)
+    parser.add_argument("--max-model-len", type=int, default=12288)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.90)
+    parser.add_argument(
+        "--use-cuda-graphs",
+        action="store_true",
+        help="Liga torch.compile/CUDA graphs no vLLM (requer nvcc + ninja no nó; padrão: eager)",
+    )
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--csv", type=Path, default=DATA_DIR / "ceap_nfe_selecionadas.csv")
     parser.add_argument("--pdf-dir", type=Path, default=PDF_DIR)
@@ -322,7 +339,10 @@ def main() -> None:
     if pending:
         if args.backend == "vllm":
             engine = _VllmInferenceEngine(
-                args.model, args.adapter_path, args.min_pixels, args.max_pixels, args.tensor_parallel_size
+                args.model, args.adapter_path, args.min_pixels, args.max_pixels, args.tensor_parallel_size,
+                max_model_len=args.max_model_len,
+                gpu_memory_utilization=args.gpu_memory_utilization,
+                enforce_eager=not args.use_cuda_graphs,
             )
         else:
             engine = _HfInferenceEngine(
