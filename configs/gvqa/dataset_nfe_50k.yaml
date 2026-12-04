@@ -1,0 +1,40 @@
+# Configuração do construtor de dataset multi-tarefa GVQA para NF-e (DANFE + Portal NF-e).
+# Lê a saída bruta de Generate-Synthetic-Brazil-Documents (images_aug/ + labels/ + metadata/).
+#
+# Uso:
+#   uv run python scripts/gvqa/build_dataset.py --config configs/gvqa/dataset_nfe_50k.yaml
+
+synth_dir: "/datasets/Images/nfe_sinteticas"
+out_dir: "/media/ssd2/lucas.ocunha/gvqa_nfe/dataset_nfe_50k"
+doctypes:
+  - danfe
+  - nfe_portal
+
+seed: 42
+workers: 16
+limit: null
+
+# Geometria nativa do Qwen2.5-VL (DEVEM ser idênticos na config de treino e na inferência!)
+factor: 28
+min_pixels: 200704     # 256 * 28 * 28
+max_pixels: 1605632    # 2048 * 28 * 28 (bom equilíbrio para ler tabelas item_* pequenas)
+image_format: "png"
+jpg_quality: 92
+pages: "first"         # "first" (página 1 degradada) ou "all" (inclui páginas 2+ limpas com itens)
+
+# Filtragem de oclusão e caixas minúsculas (espelha export/qwen.py do gerador sintético)
+occlusion_threshold: 0.5
+min_box_px: 4.0
+
+# Mix multi-tarefa por documento:
+#   1) document_kie: todos os campos estruturais da NF-e (sem item_*)
+#   2) items_kie: tabela de produtos/itens agrupada por linha (ou [] em portal clássico sem tabela)
+#   3) gvqa_qa: perguntas PT-BR (campo único, grupo, item específico e negativas/ocluídas)
+include_document_kie: true
+include_items_kie: true
+empty_items_prob: 0.5
+qa_positive_per_doc: 2
+qa_multi_per_doc: 1
+qa_item_per_doc: 1
+qa_negative_per_doc: 1
+overwrite_images: false

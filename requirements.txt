@@ -3,15 +3,33 @@
 torch>=2.6.0
 torchvision>=0.21.0
 
-# Hugging Face & Inferência Multimodal (maritaca-ai/S5-nano)
+# Hugging Face, Inferência Multimodal (S5-nano / Qwen2.5-VL) e Fine-Tuning GVQA
 transformers>=4.50.0
 accelerate>=1.4.0
+peft>=0.14.0
+bitsandbytes>=0.45.0
+datasets>=3.0.0
 safetensors>=0.5.0
 huggingface-hub>=0.29.0
+tokenizers>=0.21.0
+qwen-vl-utils>=0.0.10
+einops>=0.8.0
+packaging>=24.0
+tensorboard>=2.18.0
 
-# Processamento de PDF, Imagens e Dados
+# Multi-GPU (DeepSpeed ZeRO-2/ZeRO-3) e Inferência Rápida (vLLM)
+# Obs.: para FlashAttention-2 em H100, instale após este arquivo:
+#   pip install --no-build-isolation "flash-attn>=2.7.0"
+deepspeed>=0.16.0
+vllm>=0.8.0
+ninja>=1.11.0
+
+# Processamento de PDF, Imagens, Schema, Validação e Dados
 pymupdf>=1.25.0
 pillow>=11.0.0
+pydantic>=2.0.0
+pyyaml>=6.0.0
+numpy>=1.26.0
+scipy>=1.11.0
 pandas>=2.2.0
 tqdm>=4.67.0
-

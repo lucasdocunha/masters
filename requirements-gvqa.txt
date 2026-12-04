@@ -1,0 +1,43 @@
+# Dependências completas para treino e inferência Qwen2.5-VL GVQA (8x H100 / RTX 3090).
+#
+# Instalação recomendada no CLUSTER.IA (H100 / CUDA 12.8):
+#   pip install -r requirements-gvqa.txt
+#   pip install --no-build-isolation "flash-attn>=2.7.0"
+#   pip install --no-deps -e .
+#
+# Obs.: `flash-attn` fica separado porque precisa de `torch` já instalado e
+# `--no-build-isolation` (se não instalar, use `attn_implementation: sdpa` na config).
+
+# PyTorch + Vision (CUDA 12.8 — recomendado pelo CLUSTER.IA para NVIDIA H100)
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.6.0
+torchvision>=0.21.0
+
+# Hugging Face, Qwen2.5-VL e Fine-Tuning (LoRA / QLoRA / Full SFT)
+transformers>=4.50.0
+accelerate>=1.4.0
+peft>=0.14.0
+bitsandbytes>=0.45.0
+datasets>=3.0.0
+safetensors>=0.5.0
+huggingface-hub>=0.29.0
+tokenizers>=0.21.0
+qwen-vl-utils>=0.0.10
+einops>=0.8.0
+packaging>=24.0
+tensorboard>=2.18.0
+
+# Treino Multi-GPU (ZeRO-2 / ZeRO-3 para 7B / 32B / 72B) e Inferência em Lote
+deepspeed>=0.16.0
+vllm>=0.8.0
+ninja>=1.11.0
+
+# Processamento de PDF, Imagens, Schema, Validação e Métricas
+pymupdf>=1.25.0
+pillow>=11.0.0
+pydantic>=2.0.0
+pyyaml>=6.0.0
+numpy>=1.26.0
+scipy>=1.11.0
+pandas>=2.2.0
+tqdm>=4.67.0

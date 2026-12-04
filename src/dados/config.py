@@ -22,3 +22,12 @@ WEB_DIR = ROOT_DIR / "web"
 # Armazenamento externo com os ~1,4 M PDFs (não versionado).
 PDF_DIR = Path(os.environ.get("CEAP_PDF_DIR", "/media/ssd2/datasets/CEAP"))
 DESKTOP_DIR = Path(os.environ.get("CEAP_DESKTOP_DIR", Path.home() / "Desktop"))
+
+# Diretórios externos de dados sintéticos e artefatos de treino/predição GVQA
+SYNTH_NFE_DIR = Path(
+    os.environ.get("CEAP_SYNTH_NFE_DIR", "/datasets/Images/nfe_sinteticas")
+)
+GVQA_WORK_DIR = Path(
+    os.environ.get("CEAP_GVQA_WORK_DIR", "/media/ssd2/lucas.ocunha/gvqa_nfe")
+)
+

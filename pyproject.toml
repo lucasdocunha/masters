@@ -18,6 +18,30 @@ ocr = ["rapidocr-onnxruntime", "opencv-python-headless"]
 ml = ["torch", "transformers", "scikit-learn", "joblib", "umap-learn", "tqdm"]
 viz = ["plotly>=5.20", "scikit-learn"]
 gemini = ["google-genai", "python-dotenv"]
+gvqa = [
+    "torch>=2.6.0",
+    "torchvision>=0.21.0",
+    "transformers>=4.50.0",
+    "peft>=0.14.0",
+    "accelerate>=1.4.0",
+    "bitsandbytes>=0.45.0",
+    "datasets>=3.0.0",
+    "safetensors>=0.5.0",
+    "huggingface-hub>=0.29.0",
+    "qwen-vl-utils>=0.0.10",
+    "einops>=0.8.0",
+    "tensorboard>=2.18.0",
+    "pyyaml>=6.0.0",
+    "scipy>=1.11.0",
+    "pymupdf>=1.25.0",
+    "pillow>=11.0.0",
+    "tqdm>=4.67.0",
+]
+gvqa-h100 = [
+    "deepspeed>=0.16.0",
+    "vllm>=0.8.0",
+    "ninja>=1.11.0",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
