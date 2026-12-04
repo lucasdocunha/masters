@@ -3,19 +3,22 @@
 #SBATCH --partition=gpu
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --gres=gpu:8
-#SBATCH --cpus-per-task=32
-#SBATCH --mem=256G
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=12
+#SBATCH --mem=64G
 #SBATCH --time=72:00:00
 #SBATCH --output=%x_%j.out
 #SBATCH --error=%x_%j.err
 #SBATCH --mail-user=lucas.ocunha@ppgia.pucpr.br
 #SBATCH --mail-type=END,FAIL
 
-# Fine-tuning distribuído Qwen2.5-VL (7B / 32B / 72B) em 8x H100 no CLUSTER.IA.
-# Exemplo:
-#   CONFIG=configs/gvqa/train_qwen25vl_7b_h100.yaml sbatch scripts/gvqa/slurm_train_h100.sh
-#   CONFIG=configs/gvqa/train_qwen25vl_32b_h100.yaml sbatch scripts/gvqa/slurm_train_h100.sh
+# Fine-tuning Qwen2.5-VL (7B / 32B / 72B) no CLUSTER.IA.
+# Padrão: 1x H100 (80GB), suficiente para o 7B LoRA bf16.
+# Para escalar para 2/4/8 GPUs (ex.: 32B ou 72B), basta sobrescrever no sbatch
+# (o script auto-detecta quantas GPUs foram alocadas):
+#   sbatch scripts/gvqa/slurm_train_h100.sh                                                # 1x H100 (7B)
+#   sbatch --gres=gpu:2 --cpus-per-task=16 --mem=128G scripts/gvqa/slurm_train_h100.sh     # 2x H100 (7B mais rápido)
+#   CONFIG=configs/gvqa/train_qwen25vl_32b_h100.yaml sbatch --gres=gpu:4 --cpus-per-task=24 --mem=192G scripts/gvqa/slurm_train_h100.sh
 
 CONDA_ENV="${CONDA_ENV:-mestrado}"
 CONFIG="${CONFIG:-configs/gvqa/train_qwen25vl_7b_h100.yaml}"
