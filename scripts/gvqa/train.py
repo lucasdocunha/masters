@@ -182,8 +182,6 @@ def main() -> None:
         max_seq_len=int(data_cfg.get("max_seq_len", 8192)),
     )
 
-    model = _build_model(cfg)
-
     output_dir = Path(train_cfg["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -192,6 +190,12 @@ def main() -> None:
     if report_to == "tensorboard" and importlib.util.find_spec("tensorboard") is None:
         print("[aviso] `tensorboard` não instalado; desabilitando report_to.")
         report_to = "none"
+
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    deepspeed_cfg = train_cfg.get("deepspeed")
+    if world_size <= 1 and deepspeed_cfg:
+        print("[aviso] Execução em 1 GPU (WORLD_SIZE=1); ignorando DeepSpeed para rodar direto em PyTorch bf16.")
+        deepspeed_cfg = None
 
     ta_params = inspect.signature(TrainingArguments.__init__).parameters
     warmup_kwargs: dict[str, Any] = {}
@@ -205,6 +209,7 @@ def main() -> None:
             train_cfg.get("warmup_steps", train_cfg.get("warmup_ratio", 0.03))
         )
 
+    # Instancia TrainingArguments ANTES de _build_model (necessário p/ ZeRO-3 sharded init em 32B/72B)
     training_args = TrainingArguments(
         output_dir=str(output_dir),
         num_train_epochs=float(train_cfg.get("num_train_epochs", 2)),
@@ -227,12 +232,14 @@ def main() -> None:
         save_strategy=train_cfg.get("save_strategy", "steps"),
         save_steps=int(train_cfg.get("save_steps", 500)),
         save_total_limit=int(train_cfg.get("save_total_limit", 3)),
-        deepspeed=train_cfg.get("deepspeed"),
+        deepspeed=deepspeed_cfg,
         report_to=report_to,
         remove_unused_columns=False,
         ddp_find_unused_parameters=False,
         **warmup_kwargs,
     )
+
+    model = _build_model(cfg)
 
     trainer = Trainer(
         model=model,

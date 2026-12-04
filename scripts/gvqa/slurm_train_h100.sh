@@ -19,7 +19,7 @@
 
 CONDA_ENV="${CONDA_ENV:-mestrado}"
 CONFIG="${CONFIG:-configs/gvqa/train_qwen25vl_7b_h100.yaml}"
-NUM_GPUS="${NUM_GPUS:-8}"
+NUM_GPUS="${NUM_GPUS:-}"
 DATASET_DIR="${DATASET_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 
@@ -60,15 +60,37 @@ EXTRA_ARGS=()
 [[ -n "${DATASET_DIR}" ]] && EXTRA_ARGS+=(--dataset-dir "${DATASET_DIR}")
 [[ -n "${OUTPUT_DIR}" ]] && EXTRA_ARGS+=(--output-dir "${OUTPUT_DIR}")
 
-echo "=== Qwen2.5-VL GVQA Training (${NUM_GPUS}x H100) ==="
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python || command -v python3)}"
+
+# Auto-detecta quantas GPUs realmente foram alocadas pelo Slurm (evita cuda:N out of range)
+DETECTED_GPUS="$("${PYTHON_BIN}" -c 'import torch; print(torch.cuda.device_count())')"
+if [[ -z "${NUM_GPUS}" ]]; then
+    NUM_GPUS="${DETECTED_GPUS}"
+elif (( NUM_GPUS > DETECTED_GPUS && DETECTED_GPUS > 0 )); then
+    echo "[aviso] NUM_GPUS=${NUM_GPUS} excede GPUs disponíveis (${DETECTED_GPUS}); ajustando para ${DETECTED_GPUS}."
+    NUM_GPUS="${DETECTED_GPUS}"
+fi
+if (( NUM_GPUS < 1 )); then
+    echo "erro: nenhuma GPU CUDA visível neste nó (CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset})." >&2
+    exit 1
+fi
+
+echo "=== Qwen2.5-VL GVQA Training (${NUM_GPUS}x GPU) ==="
 echo "Inicio: $(date -Iseconds) | Job: ${SLURM_JOB_ID:-local} em $(hostname)"
 echo "Repo:   ${REPO_DIR}"
 echo "Config: ${CONFIG}"
+echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset} | Detected: ${DETECTED_GPUS}"
 nvidia-smi || true
 
-torchrun \
-  --standalone \
-  --nproc_per_node="${NUM_GPUS}" \
-  scripts/gvqa/train.py \
-  --config "${CONFIG}" \
-  "${EXTRA_ARGS[@]}"
+if (( NUM_GPUS == 1 )); then
+    "${PYTHON_BIN}" -u scripts/gvqa/train.py \
+      --config "${CONFIG}" \
+      "${EXTRA_ARGS[@]}"
+else
+    torchrun \
+      --standalone \
+      --nproc_per_node="${NUM_GPUS}" \
+      scripts/gvqa/train.py \
+      --config "${CONFIG}" \
+      "${EXTRA_ARGS[@]}"
+fi
