@@ -20,6 +20,7 @@ export PYTHONUNBUFFERED=1
 export TOKENIZERS_PARALLELISM=false
 export NCCL_IB_DISABLE="${NCCL_IB_DISABLE:-0}"
 export HF_HOME="${HF_HOME:-/media/ssd2/lucas.ocunha/.cache/huggingface}"
+export PYTHONPATH="${PWD}/src:${PYTHONPATH:-}"
 
 mkdir -p logs
 

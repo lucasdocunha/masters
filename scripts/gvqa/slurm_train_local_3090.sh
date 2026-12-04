@@ -17,6 +17,7 @@ export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 export PYTHONUNBUFFERED=1
 export TOKENIZERS_PARALLELISM=false
 export HF_HOME="${HF_HOME:-/media/ssd2/lucas.ocunha/.cache/huggingface}"
+export PYTHONPATH="${PWD}/src:${PYTHONPATH:-}"
 
 CONFIG="${CONFIG:-configs/gvqa/train_qwen25vl_7b_local_3090.yaml}"
 

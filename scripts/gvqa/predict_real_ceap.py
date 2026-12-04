@@ -22,9 +22,14 @@ import argparse
 import csv
 import io
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+_SRC_DIR = str(Path(__file__).resolve().parents[2] / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
 
 import pymupdf
 from PIL import Image, ImageDraw

@@ -16,6 +16,7 @@ mkdir -p logs
 export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 export PYTHONUNBUFFERED=1
 export HF_HOME="${HF_HOME:-/media/ssd2/lucas.ocunha/.cache/huggingface}"
+export PYTHONPATH="${PWD}/src:${PYTHONPATH:-}"
 
 MODEL="${MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
 ADAPTER_PATH="${ADAPTER_PATH:?Defina ADAPTER_PATH com o diretório do adapter LoRA ou checkpoint}"
