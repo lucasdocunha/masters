@@ -1,24 +1,38 @@
 #!/bin/bash -l
-#SBATCH --job-name=qwen25vl-predict-ceap
+#SBATCH --job-name=qwen25vl-predict-nfe-reais
 #SBATCH --partition=gpu
+#SBATCH --dependency=afterok:59368
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --gres=gpu:2
+#SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=12
 #SBATCH --mem=64G
-#SBATCH --time=24:00:00
+#SBATCH --time=72:00:00
 #SBATCH --output=%x_%j.out
 #SBATCH --error=%x_%j.err
 #SBATCH --mail-user=lucas.ocunha@ppgia.pucpr.br
 #SBATCH --mail-type=END,FAIL
 
+# Encadeado automaticamente após o término com sucesso do job de treino 59368.
+# (Em rodadas futuras, altere/remova `--dependency=afterok:59368` acima ou passe via CLI do sbatch.)
+#
+# Fluxo automático:
+#   1) Faz merge do adapter LoRA (+ visual.merger) -> merged_model/ (idempotente)
+#   2) Baixa cada NF-e real pelo `link_documento` de data/ceap_nfe_selecionadas.csv (62.8k docs)
+#   3) Roda document_kie + items_kie + fallback gvqa_qa e grava predictions_raw.jsonl + Label Studio JSON
+#
+# Para paralelizar os 62.8k docs em 4 GPUs independentes depois do 59368:
+#   sbatch --array=0-3 scripts/gvqa/slurm_predict_ceap.sh
+
 CONDA_ENV="${CONDA_ENV:-mestrado}"
-MODEL="${MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
-ADAPTER_PATH="${ADAPTER_PATH:-}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
+CKPT_ROOT="${CKPT_ROOT:-/datasets/Images/nfe_sinteticas_gvqa/checkpoints/qwen25vl_7b_h100}"
+ADAPTER_PATH="${ADAPTER_PATH:-${CKPT_ROOT}/final_adapter}"
+MERGED_DIR="${MERGED_DIR:-${CKPT_ROOT}/merged_model}"
 CSV_PATH="${CSV_PATH:-data/ceap_nfe_selecionadas.csv}"
-OUT_DIR="${OUT_DIR:-/datasets/Images/nfe_sinteticas_gvqa/preds_ceap}"
-BACKEND="${BACKEND:-vllm}"
-TP_SIZE="${TP_SIZE:-2}"
+OUT_DIR="${OUT_DIR:-/datasets/Images/nfe_sinteticas_gvqa/preds_ceap_reais}"
+BATCH_SIZE="${BATCH_SIZE:-24}"
+DOWNLOAD_WORKERS="${DOWNLOAD_WORKERS:-8}"
 LIMIT="${LIMIT:-}"
 
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
@@ -46,6 +60,7 @@ cd "${REPO_DIR}"
 export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 export PYTHONUNBUFFERED=1
 export TORCH_COMPILE_DISABLE=1
+export VLLM_TORCH_COMPILE_LEVEL=0
 export PYTHONPATH="${REPO_DIR}/src:${PYTHONPATH:-}"
 if [[ -n "${HF_HOME:-}" ]]; then
     export HF_HOME
@@ -53,20 +68,61 @@ fi
 
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python || command -v python3)}"
 
-EXTRA_ARGS=()
-[[ -n "${ADAPTER_PATH}" ]] && EXTRA_ARGS+=(--adapter-path "${ADAPTER_PATH}")
-[[ -n "${LIMIT}" ]] && EXTRA_ARGS+=(--limit "${LIMIT}")
+# Se final_adapter não existir, tenta o último checkpoint-* gerado pelo Trainer
+if [[ ! -d "${ADAPTER_PATH}" ]]; then
+    LATEST_CKPT="$(ls -1d "${CKPT_ROOT}"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [[ -n "${LATEST_CKPT}" ]]; then
+        echo "[aviso] final_adapter não encontrado; usando último checkpoint: ${LATEST_CKPT}"
+        ADAPTER_PATH="${LATEST_CKPT}"
+    else
+        echo "erro: adapter não encontrado em ${ADAPTER_PATH} nem em ${CKPT_ROOT}/checkpoint-*" >&2
+        exit 2
+    fi
+fi
 
-echo "=== Inferência em lote CEAP NF-e (${BACKEND}, TP=${TP_SIZE}, eager) ==="
+echo "=== [1/2] Merge LoRA + visual.merger ==="
 echo "Inicio: $(date -Iseconds) | Job: ${SLURM_JOB_ID:-local} em $(hostname)"
 nvidia-smi || true
 
+# Usa lock para evitar colisão se rodar em --array=0-3
+MERGED_LOCK="${CKPT_ROOT}/.merge.lock"
+mkdir -p "${CKPT_ROOT}"
+flock "${MERGED_LOCK}" "${PYTHON_BIN}" -u scripts/gvqa/merge_lora.py \
+  --base-model "${BASE_MODEL}" \
+  --adapter-path "${ADAPTER_PATH}" \
+  --out-dir "${MERGED_DIR}"
+
+# Detecta backend (prefere vLLM se instalado; caso contrário cai para HF Transformers)
+if [[ -z "${BACKEND:-}" ]]; then
+    if "${PYTHON_BIN}" -c "import vllm" 2>/dev/null; then
+        BACKEND="vllm"
+    else
+        echo "[aviso] vLLM não instalado; usando backend HF Transformers."
+        BACKEND="hf"
+    fi
+fi
+
+TP_SIZE="${TP_SIZE:-$("${PYTHON_BIN}" -c 'import torch; print(max(1, torch.cuda.device_count()))')}"
+
+EXTRA_ARGS=()
+[[ -n "${LIMIT}" ]] && EXTRA_ARGS+=(--limit "${LIMIT}")
+
+echo "=== [2/2] Inferência em TODAS as NF-es reais via link_documento (${BACKEND}, TP=${TP_SIZE}) ==="
+echo "CSV: ${CSV_PATH} | OUT: ${OUT_DIR}"
+
 "${PYTHON_BIN}" -u scripts/gvqa/predict_real_ceap.py \
-  --model "${MODEL}" \
+  --model "${MERGED_DIR}" \
+  --model-version "qwen25vl_7b_gvqa_job59368" \
   --backend "${BACKEND}" \
   --tensor-parallel-size "${TP_SIZE}" \
   --csv "${CSV_PATH}" \
+  --prefer-url \
+  --download-workers "${DOWNLOAD_WORKERS}" \
+  --batch-size "${BATCH_SIZE}" \
+  --image-format jpg \
   --out-dir "${OUT_DIR}" \
   --enable-qa-fallback \
   --render-overlays 25 \
   "${EXTRA_ARGS[@]}"
+
+echo "Fim: $(date -Iseconds)"

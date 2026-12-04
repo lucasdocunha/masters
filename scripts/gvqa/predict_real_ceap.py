@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
 """Inferência em lote nos PDFs reais do CEAP (NF-e) + pré-anotações para Label Studio.
 
-Executa duas passadas principais por página (``document_kie`` + ``items_kie``) e
-uma passada opcional de recuperação (``gvqa_qa``) caso campos críticos estejam
-ausentes ou divirjam da validação fiscal/CEAP. Suporta backend ``vllm`` (alta
-vazão em 8x H100 ou 2x 3090) e ``hf`` (Transformers), com checkpoint/resume.
+Suporta leitura local (`--pdf-dir`) OU download automático pelo `link_documento`
+do CSV (`data/ceap_nfe_selecionadas.csv`, ~62.8k NF-es) com prefetch paralelo,
+retries, sharding (Slurm `--array`) e checkpoint/resume por `doc_id`.
 
-Uso:
-    uv run python scripts/gvqa/predict_real_ceap.py \
-      --model Qwen/Qwen2.5-VL-7B-Instruct \
-      --adapter-path /media/ssd2/lucas.ocunha/gvqa_nfe/checkpoints/qwen25vl_7b_h100/final_adapter \
-      --csv data/ceap_nfe_selecionadas.csv \
-      --limit 200 \
-      --out-dir /media/ssd2/lucas.ocunha/gvqa_nfe/preds_ceap_200 \
-      --render-overlays 15
+Executa duas passadas por página (`document_kie` + `items_kie`) e uma passada
+opcional de recuperação (`gvqa_qa`) para campos críticos ausentes.
 """
 
 from __future__ import annotations
@@ -22,8 +15,12 @@ import argparse
 import csv
 import io
 import json
+import os
 import sys
+import time
+import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -55,29 +52,92 @@ FALLBACK_CRITICAL_FIELDS: tuple[str, ...] = (
     "ident_numero",
 )
 
+_HTTP_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-def render_pdf_page_resized(
-    pdf_path: Path,
+
+def _resize_for_qwen(img: Image.Image, min_pixels: int, max_pixels: int) -> Image.Image:
+    new_h, new_w = smart_resize(img.height, img.width, QWEN25_FACTOR, min_pixels, max_pixels)
+    if (new_w, new_h) != img.size:
+        return img.resize((new_w, new_h), Image.LANCZOS)
+    return img
+
+
+def render_pdf_bytes_resized(
+    raw_bytes: bytes,
+    url_hint: str,
     page_index: int,
     dpi: int,
     min_pixels: int,
     max_pixels: int,
 ) -> tuple[Image.Image, int]:
-    """Renderiza página do PDF e aplica o ``smart_resize`` exato do Qwen2.5-VL (fator 28)."""
-    doc = pymupdf.open(pdf_path)
-    try:
-        n_pages = doc.page_count
-        if page_index >= n_pages:
-            raise IndexError(f"página {page_index} fora do intervalo (total={n_pages})")
-        pix = doc[page_index].get_pixmap(dpi=dpi)
-        img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
-    finally:
-        doc.close()
+    """Renderiza página de bytes PDF (ou imagem direta) com `smart_resize` do Qwen2.5-VL."""
+    if raw_bytes[:4] == b"%PDF" or url_hint.lower().endswith(".pdf"):
+        doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        try:
+            n_pages = doc.page_count
+            if page_index >= n_pages:
+                raise IndexError(f"página {page_index} fora do intervalo (total={n_pages})")
+            pix = doc[page_index].get_pixmap(dpi=dpi)
+            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        finally:
+            doc.close()
+        return _resize_for_qwen(img, min_pixels, max_pixels), n_pages
 
-    new_h, new_w = smart_resize(img.height, img.width, QWEN25_FACTOR, min_pixels, max_pixels)
-    if (new_w, new_h) != img.size:
-        img = img.resize((new_w, new_h), Image.LANCZOS)
-    return img, n_pages
+    img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+    return _resize_for_qwen(img, min_pixels, max_pixels), 1
+
+
+def download_bytes_with_retries(url: str, timeout: int = 30, retries: int = 3) -> bytes:
+    """Baixa PDF/imagem de `link_documento` com retries e backoff exponencial."""
+    last_err: Exception | None = None
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=_HTTP_HEADERS)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except Exception as exc:
+            last_err = exc
+            if attempt + 1 < retries:
+                time.sleep(1.5 * (2**attempt))
+    raise RuntimeError(f"Falha ao baixar {url} após {retries} tentativas: {last_err}")
+
+
+def fetch_and_render_row(
+    row: dict[str, Any],
+    pdf_dir: Path,
+    dpi: int,
+    min_pixels: int,
+    max_pixels: int,
+    prefer_url: bool = False,
+    timeout: int = 30,
+) -> tuple[dict[str, Any], Image.Image | None, str | None]:
+    """Carrega a página 1 do documento (disco local se existir, senão via `link_documento`)."""
+    doc_id = str(row["doc_id"])
+    url = str(row.get("link_documento") or "").strip()
+
+    if not prefer_url:
+        candidates = []
+        if row.get("caminho_arquivo"):
+            candidates.append(Path(row["caminho_arquivo"]))
+        candidates.append(pdf_dir / f"{doc_id}.pdf")
+        for path in candidates:
+            if path.exists():
+                try:
+                    raw = path.read_bytes()
+                    img, _ = render_pdf_bytes_resized(raw, str(path), 0, dpi, min_pixels, max_pixels)
+                    return row, img, None
+                except Exception as exc:
+                    return row, None, f"local_render_error:{exc}"
+
+    if not url:
+        return row, None, "missing_local_file_and_url"
+
+    try:
+        raw = download_bytes_with_retries(url, timeout=timeout, retries=3)
+        img, _ = render_pdf_bytes_resized(raw, url, 0, dpi, min_pixels, max_pixels)
+        return row, img, None
+    except Exception as exc:
+        return row, None, f"download_or_render_error:{exc}"
 
 
 def _make_chat_messages(pil_img: Image.Image, prompt_text: str) -> list[dict[str, Any]]:
@@ -115,6 +175,7 @@ class _HfInferenceEngine:
         model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             model_name,
             torch_dtype=torch.bfloat16,
+            attn_implementation="sdpa",
             device_map=device,
             trust_remote_code=True,
         )
@@ -151,8 +212,6 @@ class _VllmInferenceEngine:
         enforce_eager: bool = True,
     ) -> None:
         if enforce_eager:
-            import os
-
             os.environ.setdefault("VLLM_TORCH_COMPILE_LEVEL", "0")
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
@@ -212,10 +271,17 @@ def _draw_overlay(
     canvas.save(dest_path)
 
 
-def _load_ceap_rows(csv_path: Path, limit: int | None) -> list[dict[str, Any]]:
+def _load_ceap_rows(
+    csv_path: Path,
+    limit: int | None,
+    shard_id: int = 0,
+    num_shards: int = 1,
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     with open(csv_path, "r", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
+        for idx, row in enumerate(csv.DictReader(f)):
+            if num_shards > 1 and (idx % num_shards) != shard_id:
+                continue
             rows.append(row)
             if limit is not None and len(rows) >= limit:
                 break
@@ -238,7 +304,20 @@ def _load_done_ids(jsonl_path: Path) -> set[str]:
     return done
 
 
-def _write_summary(jsonl_path: Path, out_dir: Path) -> None:
+def _image_rel_for_doc(doc_id: str, image_format: str) -> str:
+    bucket = f"{int(doc_id) // 10000:04d}" if doc_id.isdigit() else "misc"
+    return f"{bucket}/{doc_id}_p1.{image_format}"
+
+
+def _save_resized_image(img: Image.Image, dest_path: Path, image_format: str, jpg_quality: int = 92) -> None:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if image_format == "jpg":
+        img.convert("RGB").save(dest_path, format="JPEG", quality=jpg_quality)
+    else:
+        img.save(dest_path, format="PNG")
+
+
+def _write_summary(jsonl_path: Path, out_dir: Path, suffix: str = "") -> None:
     tiers: Counter = Counter()
     total = mod11_ok = key_len_ok = ceap_cnpj = ceap_val = ceap_dt = ceap_total = 0
     scores: list[float] = []
@@ -274,7 +353,9 @@ def _write_summary(jsonl_path: Path, out_dir: Path) -> None:
         "ceap_valor_acc_pct": pct(ceap_val, ceap_total),
         "ceap_data_acc_pct": pct(ceap_dt, ceap_total),
     }
-    (out_dir / "validation_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / f"validation_summary{suffix}.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     md = (
         "# Resumo de Predições Reais CEAP (Qwen2.5-VL GVQA)\n\n"
         f"- Total de páginas processadas: **{total}**\n"
@@ -287,12 +368,12 @@ def _write_summary(jsonl_path: Path, out_dir: Path) -> None:
         f"Valor=**{summary['ceap_valor_acc_pct']}%** | "
         f"Data=**{summary['ceap_data_acc_pct']}%**\n"
     )
-    (out_dir / "validation_summary.md").write_text(md, encoding="utf-8")
+    (out_dir / f"validation_summary{suffix}.md").write_text(md, encoding="utf-8")
     print(md)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Predição em lote nos PDFs reais do CEAP + Label Studio")
+    parser = argparse.ArgumentParser(description="Predição em lote nos PDFs reais do CEAP (disco ou link) + Label Studio")
     parser.add_argument("--model", type=str, default="Qwen/Qwen2.5-VL-7B-Instruct")
     parser.add_argument("--adapter-path", type=Path, default=None)
     parser.add_argument("--model-version", type=str, default=None)
@@ -308,12 +389,19 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--csv", type=Path, default=DATA_DIR / "ceap_nfe_selecionadas.csv")
     parser.add_argument("--pdf-dir", type=Path, default=PDF_DIR)
+    parser.add_argument("--prefer-url", action="store_true", help="Baixa sempre pelo link_documento (ignora disco local)")
+    parser.add_argument("--download-workers", type=int, default=8, help="Threads paralelas p/ download dos PDFs por lote")
+    parser.add_argument("--http-timeout", type=int, default=30)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--min-pixels", type=int, default=DEFAULT_MIN_PIXELS)
     parser.add_argument("--max-pixels", type=int, default=DEFAULT_MAX_PIXELS)
-    parser.add_argument("--batch-size", type=int, default=16, help="Docs por lote de inferência")
+    parser.add_argument("--image-format", choices=["jpg", "png"], default="jpg")
+    parser.add_argument("--no-save-images", action="store_true", help="Não grava as imagens renderizadas em disco")
+    parser.add_argument("--batch-size", type=int, default=24, help="Docs por lote de inferência")
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--shard-id", type=int, default=int(os.environ.get("SLURM_ARRAY_TASK_ID", "0")))
+    parser.add_argument("--num-shards", type=int, default=int(os.environ.get("SLURM_ARRAY_TASK_COUNT", "1")))
     parser.add_argument("--enable-qa-fallback", action="store_true", help="Dispara GVQA pontual p/ campos críticos faltantes")
     parser.add_argument("--include-item-row", action="store_true", help="Inclui caixa item_row no Label Studio")
     parser.add_argument(
@@ -323,18 +411,29 @@ def main() -> None:
         help="Prefixo da URL da imagem no JSON do Label Studio",
     )
     parser.add_argument("--render-overlays", type=int, default=0, help="Salva N overlays PNG para conferência")
+    parser.add_argument("--skip-label-studio-export", action="store_true", help="Pula geração final do label_studio_tasks.json")
     args = parser.parse_args()
 
     out_dir = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     images_dir = out_dir / "images"
-    images_dir.mkdir(parents=True, exist_ok=True)
-    raw_jsonl = out_dir / "predictions_raw.jsonl"
-    model_version = args.model_version or (args.adapter_path.parent.name if args.adapter_path else Path(args.model).name)
+    if not args.no_save_images:
+        images_dir.mkdir(parents=True, exist_ok=True)
 
-    rows = _load_ceap_rows(args.csv, limit=args.limit)
+    shard_suffix = f"_shard_{args.shard_id}" if args.num_shards > 1 else ""
+    raw_jsonl = out_dir / f"predictions_raw{shard_suffix}.jsonl"
+    failed_jsonl = out_dir / f"failed_downloads{shard_suffix}.jsonl"
+    model_version = args.model_version or (
+        args.adapter_path.parent.name if args.adapter_path else Path(args.model).name
+    )
+
+    rows = _load_ceap_rows(args.csv, limit=args.limit, shard_id=args.shard_id, num_shards=args.num_shards)
     done_ids = _load_done_ids(raw_jsonl)
     pending = [r for r in rows if f"{r['doc_id']}_p1" not in done_ids]
-    print(f"Total no CSV: {len(rows)} | Já concluídos: {len(done_ids)} | Pendentes: {len(pending)}")
+    print(
+        f"Shard {args.shard_id + 1}/{args.num_shards} | CSV: {len(rows)} | "
+        f"Já concluídos: {len(done_ids)} | Pendentes: {len(pending)}"
+    )
 
     if pending:
         if args.backend == "vllm":
@@ -350,37 +449,57 @@ def main() -> None:
             )
 
         overlays_left = args.render_overlays
-        with open(raw_jsonl, "a", encoding="utf-8") as fout:
-            for start in tqdm(range(0, len(pending), args.batch_size), desc="Inferência CEAP"):
+        with (
+            open(raw_jsonl, "a", encoding="utf-8") as fout,
+            open(failed_jsonl, "a", encoding="utf-8") as ffail,
+            ThreadPoolExecutor(max_workers=max(1, args.download_workers)) as dl_pool,
+        ):
+            for start in tqdm(range(0, len(pending), args.batch_size), desc=f"Inferência CEAP ({args.shard_id + 1}/{args.num_shards})"):
                 chunk = pending[start : start + args.batch_size]
+                futs = [
+                    dl_pool.submit(
+                        fetch_and_render_row,
+                        row,
+                        args.pdf_dir,
+                        args.dpi,
+                        args.min_pixels,
+                        args.max_pixels,
+                        args.prefer_url,
+                        args.http_timeout,
+                    )
+                    for row in chunk
+                ]
                 rendered: list[tuple[dict[str, Any], Image.Image, str]] = []
-                for row in chunk:
-                    doc_id = str(row["doc_id"])
-                    pdf_path = Path(row.get("caminho_arquivo") or (args.pdf_dir / f"{doc_id}.pdf"))
-                    if not pdf_path.exists():
-                        pdf_path = args.pdf_dir / f"{doc_id}.pdf"
-                    if not pdf_path.exists():
-                        continue
-                    try:
-                        img, _ = render_pdf_page_resized(
-                            pdf_path, page_index=0, dpi=args.dpi,
-                            min_pixels=args.min_pixels, max_pixels=args.max_pixels,
+                for fut in futs:
+                    row, img, err = fut.result()
+                    if img is None:
+                        ffail.write(
+                            json.dumps(
+                                {
+                                    "doc_id": str(row.get("doc_id")),
+                                    "link_documento": row.get("link_documento"),
+                                    "error": err,
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
                         )
-                    except Exception:
+                        ffail.flush()
                         continue
-                    img_fname = f"{doc_id}_p1.png"
-                    img.save(images_dir / img_fname, format="PNG")
-                    rendered.append((row, img, img_fname))
+                    img_rel = _image_rel_for_doc(str(row["doc_id"]), args.image_format)
+                    if not args.no_save_images:
+                        _save_resized_image(img, images_dir / img_rel, args.image_format)
+                    rendered.append((row, img, img_rel))
 
                 if not rendered:
                     continue
 
-                # Passada 1: document_kie
+                # Passada 1: document_kie (cabeçalho, partes, totais, chave)
                 doc_raws = engine.generate_batch([(im, PROMPT_DOCUMENT_KIE) for _, im, _ in rendered], max_new_tokens=2048)
-                # Passada 2: items_kie
+                # Passada 2: items_kie (tabela de produtos)
                 items_raws = engine.generate_batch([(im, PROMPT_ITEMS_KIE) for _, im, _ in rendered], max_new_tokens=6144)
 
-                for (row, img, img_fname), doc_raw, items_raw in zip(rendered, doc_raws, items_raws):
+                for (row, img, img_rel), doc_raw, items_raw in zip(rendered, doc_raws, items_raws):
                     w, h = img.size
                     doc_fields, doc_meta = parse_document_kie(doc_raw, w, h)
                     item_rows, items_meta = parse_items_kie(items_raw, w, h)
@@ -411,8 +530,9 @@ def main() -> None:
 
                     record = {
                         "doc_id": str(row["doc_id"]),
+                        "link_documento": row.get("link_documento"),
                         "page": 1,
-                        "image_file": img_fname,
+                        "image_file": img_rel,
                         "image_width": w,
                         "image_height": h,
                         "model_version": model_version,
@@ -435,40 +555,40 @@ def main() -> None:
                         )
                         overlays_left -= 1
 
-    # Gera XML + tarefas pré-anotadas do Label Studio + resumo de validação
-    (out_dir / "label_studio_config.xml").write_text(
-        build_label_studio_xml(include_item_row=args.include_item_row),
-        encoding="utf-8",
-    )
+    if raw_jsonl.exists():
+        _write_summary(raw_jsonl, out_dir, suffix=shard_suffix)
 
-    ls_tasks: list[dict[str, Any]] = []
-    prefix = args.image_url_prefix.rstrip("/")
-    with open(raw_jsonl, "r", encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            rec = json.loads(line)
-            ls_tasks.append(
-                prediction_to_ls_task(
-                    doc_id=rec["doc_id"],
-                    page=rec.get("page", 1),
-                    image_url=f"{prefix}/{rec['image_file']}",
-                    img_w=int(rec["image_width"]),
-                    img_h=int(rec["image_height"]),
-                    doc_fields=rec["doc_fields"],
-                    item_rows=rec["item_rows"],
-                    validation=rec["validation"],
-                    model_version=rec.get("model_version", model_version),
-                    ceap_row=rec.get("ceap"),
-                    include_item_row=args.include_item_row,
+    if not args.skip_label_studio_export and raw_jsonl.exists():
+        (out_dir / "label_studio_config.xml").write_text(
+            build_label_studio_xml(include_item_row=args.include_item_row),
+            encoding="utf-8",
+        )
+        ls_tasks: list[dict[str, Any]] = []
+        prefix = args.image_url_prefix.rstrip("/")
+        with open(raw_jsonl, "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                ls_tasks.append(
+                    prediction_to_ls_task(
+                        doc_id=rec["doc_id"],
+                        page=rec.get("page", 1),
+                        image_url=f"{prefix}/{rec['image_file']}",
+                        img_w=int(rec["image_width"]),
+                        img_h=int(rec["image_height"]),
+                        doc_fields=rec["doc_fields"],
+                        item_rows=rec["item_rows"],
+                        validation=rec["validation"],
+                        model_version=rec.get("model_version", model_version),
+                        ceap_row=rec.get("ceap"),
+                        include_item_row=args.include_item_row,
+                    )
                 )
-            )
-
-    # Ordena por menor score primeiro (revisão ativa) ou salva por tier
-    ls_tasks.sort(key=lambda t: t["predictions"][0]["score"])
-    (out_dir / "label_studio_tasks.json").write_text(json.dumps(ls_tasks, ensure_ascii=False, indent=2), encoding="utf-8")
-    _write_summary(raw_jsonl, out_dir)
-    print(f"Label Studio pronto em {out_dir / 'label_studio_tasks.json'} ({len(ls_tasks)} tarefas).")
+        ls_tasks.sort(key=lambda t: t["predictions"][0]["score"])
+        ls_path = out_dir / f"label_studio_tasks{shard_suffix}.json"
+        ls_path.write_text(json.dumps(ls_tasks, ensure_ascii=False), encoding="utf-8")
+        print(f"Label Studio pronto em {ls_path} ({len(ls_tasks)} tarefas).")
 
 
 if __name__ == "__main__":
