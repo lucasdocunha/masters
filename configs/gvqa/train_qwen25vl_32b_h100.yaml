@@ -18,12 +18,12 @@ data:
 model:
   name_or_path: "Qwen/Qwen2.5-VL-32B-Instruct"
   torch_dtype: "bfloat16"
-  attn_implementation: "flash_attention_2"
+  attn_implementation: "sdpa"
   trust_remote_code: true
 
 training:
   method: "lora"
-  output_dir: "/media/ssd2/lucas.ocunha/gvqa_nfe/checkpoints/qwen25vl_32b_h100"
+  output_dir: "/datasets/Images/nfe_sinteticas_gvqa/checkpoints/qwen25vl_32b_h100"
   deepspeed: "configs/gvqa/ds_zero3.json"
   num_train_epochs: 2
   per_device_train_batch_size: 1

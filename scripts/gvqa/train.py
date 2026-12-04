@@ -14,6 +14,8 @@ Exemplos:
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import inspect
 import os
 import sys
 from pathlib import Path
@@ -51,15 +53,26 @@ def _resolve_dtype(name: str) -> torch.dtype:
     return mapping.get(name.lower(), torch.bfloat16)
 
 
+def _resolve_attn_implementation(requested: str) -> str:
+    if requested == "flash_attention_2" and importlib.util.find_spec("flash_attn") is None:
+        print(
+            "[aviso] `flash_attn` não instalado neste ambiente; usando `sdpa` "
+            "(PyTorch SDPA já despacha kernels FlashAttention nativos na H100)."
+        )
+        return "sdpa"
+    return requested
+
+
 def _build_model(cfg: dict[str, Any]) -> Any:
     model_cfg = cfg["model"]
     train_cfg = cfg["training"]
     method = train_cfg.get("method", "lora").lower()
     torch_dtype = _resolve_dtype(model_cfg.get("torch_dtype", "bfloat16"))
+    attn_impl = _resolve_attn_implementation(model_cfg.get("attn_implementation", "sdpa"))
 
     load_kwargs: dict[str, Any] = {
         "torch_dtype": torch_dtype,
-        "attn_implementation": model_cfg.get("attn_implementation", "sdpa"),
+        "attn_implementation": attn_impl,
         "trust_remote_code": model_cfg.get("trust_remote_code", True),
     }
 
@@ -175,6 +188,23 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     eval_strategy = train_cfg.get("eval_strategy", "steps") if eval_dataset is not None else "no"
+    report_to = train_cfg.get("report_to", "none")
+    if report_to == "tensorboard" and importlib.util.find_spec("tensorboard") is None:
+        print("[aviso] `tensorboard` não instalado; desabilitando report_to.")
+        report_to = "none"
+
+    ta_params = inspect.signature(TrainingArguments.__init__).parameters
+    warmup_kwargs: dict[str, Any] = {}
+    if "warmup_ratio" in ta_params:
+        warmup_kwargs["warmup_ratio"] = float(train_cfg.get("warmup_ratio", 0.03))
+        if "warmup_steps" in train_cfg:
+            warmup_kwargs["warmup_steps"] = int(train_cfg["warmup_steps"])
+    else:
+        # transformers >= 5.0 unificou warmup_ratio em warmup_steps (aceita float em [0, 1) ou int)
+        warmup_kwargs["warmup_steps"] = float(
+            train_cfg.get("warmup_steps", train_cfg.get("warmup_ratio", 0.03))
+        )
+
     training_args = TrainingArguments(
         output_dir=str(output_dir),
         num_train_epochs=float(train_cfg.get("num_train_epochs", 2)),
@@ -183,7 +213,6 @@ def main() -> None:
         gradient_accumulation_steps=int(train_cfg.get("gradient_accumulation_steps", 4)),
         learning_rate=float(train_cfg.get("learning_rate", 1.0e-4)),
         lr_scheduler_type=train_cfg.get("lr_scheduler_type", "cosine"),
-        warmup_ratio=float(train_cfg.get("warmup_ratio", 0.03)),
         weight_decay=float(train_cfg.get("weight_decay", 0.01)),
         max_grad_norm=float(train_cfg.get("max_grad_norm", 1.0)),
         optim=train_cfg.get("optim", "adamw_torch"),
@@ -199,9 +228,10 @@ def main() -> None:
         save_steps=int(train_cfg.get("save_steps", 500)),
         save_total_limit=int(train_cfg.get("save_total_limit", 3)),
         deepspeed=train_cfg.get("deepspeed"),
-        report_to=train_cfg.get("report_to", "none"),
+        report_to=report_to,
         remove_unused_columns=False,
         ddp_find_unused_parameters=False,
+        **warmup_kwargs,
     )
 
     trainer = Trainer(
