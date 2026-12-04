@@ -15,16 +15,29 @@
 # Fine-tuning Qwen2.5-VL (7B / 32B / 72B) no CLUSTER.IA.
 # Padrão: 1x H100 (80GB), suficiente para o 7B LoRA bf16.
 # Para escalar para 2/4/8 GPUs (ex.: 32B ou 72B), basta sobrescrever no sbatch
-# (o script auto-detecta quantas GPUs foram alocadas):
+# (o script auto-detecta quantas GPUs foram alocadas). Reserve ~(dataloader_num_workers + 2) CPUs por GPU
+# (a config do 7B usa 8 workers):
 #   sbatch scripts/gvqa/slurm_train_h100.sh                                                # 1x H100 (7B)
-#   sbatch --gres=gpu:2 --cpus-per-task=16 --mem=128G scripts/gvqa/slurm_train_h100.sh     # 2x H100 (7B mais rápido)
-#   CONFIG=configs/gvqa/train_qwen25vl_32b_h100.yaml sbatch --gres=gpu:4 --cpus-per-task=24 --mem=192G scripts/gvqa/slurm_train_h100.sh
+#   sbatch --gres=gpu:2 --cpus-per-task=20 --mem=128G scripts/gvqa/slurm_train_h100.sh     # 2x H100 (7B mais rápido)
+#   CONFIG=configs/gvqa/train_qwen25vl_32b_h100.yaml sbatch --gres=gpu:4 --cpus-per-task=40 --mem=192G scripts/gvqa/slurm_train_h100.sh
+#
+# Benchmark / diagnóstico (rodar ANTES do treino longo):
+#   MAX_STEPS=20 OUTPUT_DIR=/datasets/Images/nfe_sinteticas_gvqa/checkpoints/bench sbatch --time=01:00:00 scripts/gvqa/slurm_train_h100.sh
+#   INSPECT_ONLY=1 sbatch --time=01:00:00 scripts/gvqa/slurm_train_h100.sh   # só mede o tamanho das conversas agrupadas
+#
+# Variáveis opcionais: CONFIG, NUM_GPUS, DATASET_DIR, OUTPUT_DIR, MAX_STEPS, RESUME (caminho de checkpoint-*),
+#                      INSPECT_ONLY=1, INSPECT_N (padrão 500), GPU_MONITOR=0 (desliga o log de utilização da GPU)
 
 CONDA_ENV="${CONDA_ENV:-mestrado}"
 CONFIG="${CONFIG:-configs/gvqa/train_qwen25vl_7b_h100.yaml}"
 NUM_GPUS="${NUM_GPUS:-}"
 DATASET_DIR="${DATASET_DIR:-}"
 OUTPUT_DIR="${OUTPUT_DIR:-}"
+MAX_STEPS="${MAX_STEPS:-}"
+RESUME="${RESUME:-}"
+INSPECT_ONLY="${INSPECT_ONLY:-0}"
+INSPECT_N="${INSPECT_N:-500}"
+GPU_MONITOR="${GPU_MONITOR:-1}"
 
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
     source /opt/conda/etc/profile.d/conda.sh
@@ -62,8 +75,15 @@ fi
 EXTRA_ARGS=()
 [[ -n "${DATASET_DIR}" ]] && EXTRA_ARGS+=(--dataset-dir "${DATASET_DIR}")
 [[ -n "${OUTPUT_DIR}" ]] && EXTRA_ARGS+=(--output-dir "${OUTPUT_DIR}")
+[[ -n "${MAX_STEPS}" ]] && EXTRA_ARGS+=(--max-steps "${MAX_STEPS}")
+[[ -n "${RESUME}" ]] && EXTRA_ARGS+=(--resume-from-checkpoint "${RESUME}")
 
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python || command -v python3)}"
+
+if [[ "${INSPECT_ONLY}" == "1" ]]; then
+    echo "=== Inspeção do agrupamento por imagem (${CONFIG}, n=${INSPECT_N}) ==="
+    exec "${PYTHON_BIN}" -u scripts/gvqa/inspect_group_lengths.py --config "${CONFIG}" --num "${INSPECT_N}"
+fi
 
 # Auto-detecta quantas GPUs realmente foram alocadas pelo Slurm (evita cuda:N out of range)
 DETECTED_GPUS="$("${PYTHON_BIN}" -c 'import torch; print(torch.cuda.device_count())')"
@@ -84,6 +104,20 @@ echo "Repo:   ${REPO_DIR}"
 echo "Config: ${CONFIG}"
 echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset} | Detected: ${DETECTED_GPUS}"
 nvidia-smi || true
+"${PYTHON_BIN}" - <<'PY' || true
+import importlib.util, torch, transformers
+fa = importlib.util.find_spec("flash_attn") is not None
+print(f"torch {torch.__version__} (CUDA {torch.version.cuda}) | transformers {transformers.__version__} | flash_attn: {'sim' if fa else 'NÃO (atenção cai para sdpa, bem mais lenta no ViT)'}")
+PY
+
+# Log de utilização da GPU a cada 30 s: SM% baixo (< ~85%) indica gargalo no dataloader/CPU.
+if [[ "${GPU_MONITOR}" == "1" ]] && command -v nvidia-smi >/dev/null; then
+    GPU_LOG="gpu_util_${SLURM_JOB_ID:-local}.log"
+    nvidia-smi dmon -s um -d 30 -o T > "${GPU_LOG}" 2>&1 &
+    GPU_MON_PID=$!
+    trap 'kill "${GPU_MON_PID}" 2>/dev/null || true' EXIT
+    echo "GPU monitor: ${REPO_DIR}/${GPU_LOG}"
+fi
 
 if (( NUM_GPUS == 1 )); then
     "${PYTHON_BIN}" -u scripts/gvqa/train.py \

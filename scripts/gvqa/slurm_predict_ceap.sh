@@ -1,7 +1,6 @@
 #!/bin/bash -l
 #SBATCH --job-name=qwen25vl-predict-nfe-reais
 #SBATCH --partition=gpu
-#SBATCH --dependency=afterok:59368
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:1
@@ -13,16 +12,17 @@
 #SBATCH --mail-user=lucas.ocunha@ppgia.pucpr.br
 #SBATCH --mail-type=END,FAIL
 
-# Encadeado automaticamente após o término com sucesso do job de treino 59368.
-# (Em rodadas futuras, altere/remova `--dependency=afterok:59368` acima ou passe via CLI do sbatch.)
+# Para encadear após o treino, passe a dependência na submissão (o ID muda a cada treino):
+#   TRAIN_JOB=$(sbatch --parsable scripts/gvqa/slurm_train_h100.sh)
+#   sbatch --dependency=afterok:${TRAIN_JOB} scripts/gvqa/slurm_predict_ceap.sh
 #
 # Fluxo automático:
 #   1) Faz merge do adapter LoRA (+ visual.merger) -> merged_model/ (idempotente)
 #   2) Baixa cada NF-e real pelo `link_documento` de data/ceap_nfe_selecionadas.csv (62.8k docs)
 #   3) Roda document_kie + items_kie + fallback gvqa_qa e grava predictions_raw.jsonl + Label Studio JSON
 #
-# Para paralelizar os 62.8k docs em 4 GPUs independentes depois do 59368:
-#   sbatch --array=0-3 scripts/gvqa/slurm_predict_ceap.sh
+# Para paralelizar os 62.8k docs em 4 GPUs independentes depois do treino:
+#   sbatch --dependency=afterok:${TRAIN_JOB} --array=0-3 scripts/gvqa/slurm_predict_ceap.sh
 
 CONDA_ENV="${CONDA_ENV:-mestrado}"
 BASE_MODEL="${BASE_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}"
@@ -34,6 +34,7 @@ OUT_DIR="${OUT_DIR:-/datasets/Images/nfe_sinteticas_gvqa/preds_ceap_reais}"
 BATCH_SIZE="${BATCH_SIZE:-24}"
 DOWNLOAD_WORKERS="${DOWNLOAD_WORKERS:-8}"
 LIMIT="${LIMIT:-}"
+MODEL_VERSION="${MODEL_VERSION:-qwen25vl_gvqa_$(basename "${CKPT_ROOT}")}"   # rótulo das predições no Label Studio
 
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
     source /opt/conda/etc/profile.d/conda.sh
@@ -112,7 +113,7 @@ echo "CSV: ${CSV_PATH} | OUT: ${OUT_DIR}"
 
 "${PYTHON_BIN}" -u scripts/gvqa/predict_real_ceap.py \
   --model "${MERGED_DIR}" \
-  --model-version "qwen25vl_7b_gvqa_job59368" \
+  --model-version "${MODEL_VERSION}" \
   --backend "${BACKEND}" \
   --tensor-parallel-size "${TP_SIZE}" \
   --csv "${CSV_PATH}" \
