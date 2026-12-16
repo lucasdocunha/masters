@@ -39,6 +39,9 @@ INSPECT_ONLY="${INSPECT_ONLY:-0}"
 INSPECT_N="${INSPECT_N:-500}"
 GPU_MONITOR="${GPU_MONITOR:-1}"
 
+# Ignora pacotes em ~/.local (ex.: torch cu130 instalado com --user) e usa só os do env conda.
+export PYTHONNOUSERSITE=1
+
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
     source /opt/conda/etc/profile.d/conda.sh
     conda activate "${CONDA_ENV}"
