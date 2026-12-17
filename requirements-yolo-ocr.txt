@@ -1,0 +1,16 @@
+# Dependências para treino YOLO26 + inferência com Ultralytics YOLO-OCR (PP-OCRv6).
+#
+# Requisito do Ultralytics solutions.OCR (ONNX Runtime >= 1.26): Python >= 3.11.
+# Instalação recomendada no CLUSTER.IA (H100 / CUDA 12.8):
+#   pip install -r requirements-yolo-ocr.txt
+#   pip install --no-deps -e .
+
+ultralytics>=8.4.0
+onnxruntime-gpu>=1.26.0
+opencv-python-headless>=4.10.0
+pymupdf>=1.25.0
+pillow>=11.0.0
+pydantic>=2.0.0
+pyyaml>=6.0.0
+numpy>=1.26.0
+tqdm>=4.67.0

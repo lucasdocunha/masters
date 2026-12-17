@@ -1,0 +1,41 @@
+# Configuração de treino YOLO26 para detecção de campos NF-e (77 classes),
+# pensado para acoplamento direto ao `ultralytics.solutions.OCR` (PP-OCRv6).
+#
+# Atenção: `fliplr`, `flipud`, `mosaic` e `mixup` ficam DESLIGADOS porque espelhar ou
+# recortar uma NF-e inverte o texto e quebra a semântica posicional dos campos.
+
+model: "yolo26m.pt"
+data: "/datasets/Images/nfe_sinteticas_yolo26/data.yaml"
+project: "/datasets/Images/nfe_sinteticas_yolo26/runs"
+name: "yolo26m_nfe_1280"
+
+epochs: 50
+patience: 15
+imgsz: 1280          # casa com o imgsz=1280 padrão do solutions.OCR
+batch: 16            # 1x H100 80GB; com mais GPUs o Ultralytics divide o batch global
+workers: 8
+seed: 42
+deterministic: true
+amp: true
+cache: false
+exist_ok: true
+save_period: 5
+
+# Otimizador e LR
+optimizer: "auto"
+cos_lr: true
+warmup_epochs: 3.0
+
+# Augmentations seguros para documentos (sem espelhamento nem mosaico)
+fliplr: 0.0
+flipud: 0.0
+mosaic: 0.0
+mixup: 0.0
+copy_paste: 0.0
+erasing: 0.0
+degrees: 2.0         # pequenas inclinações de scanner
+translate: 0.05
+scale: 0.25
+hsv_h: 0.015
+hsv_s: 0.4
+hsv_v: 0.4
