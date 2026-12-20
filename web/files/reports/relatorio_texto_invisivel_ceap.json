@@ -1,0 +1,99 @@
+{
+  "total_documentos": 1402334,
+  "tempo_execucao_s": 97.31,
+  "total_texto_invisivel": {
+    "total": 137994,
+    "porcentagem": 9.84,
+    "render_mode_3_tr": 137994,
+    "porcentagem_3_tr": 9.84,
+    "opacidade_zero_ca": 0
+  },
+  "cruzamento_ilovepdf_e_invisivel": {
+    "total": 2838,
+    "porcentagem_sobre_ilovepdf": 3.57
+  },
+  "por_ano": {
+    "2014": {
+      "total_docs": 73326,
+      "texto_invisivel": 25373,
+      "pct_invisivel": 34.6
+    },
+    "2015": {
+      "total_docs": 188539,
+      "texto_invisivel": 57719,
+      "pct_invisivel": 30.61
+    },
+    "2016": {
+      "total_docs": 182067,
+      "texto_invisivel": 11530,
+      "pct_invisivel": 6.33
+    },
+    "2017": {
+      "total_docs": 172223,
+      "texto_invisivel": 9438,
+      "pct_invisivel": 5.48
+    },
+    "2018": {
+      "total_docs": 87938,
+      "texto_invisivel": 4041,
+      "pct_invisivel": 4.6
+    },
+    "2019": {
+      "total_docs": 105194,
+      "texto_invisivel": 4304,
+      "pct_invisivel": 4.09
+    },
+    "2020": {
+      "total_docs": 77856,
+      "texto_invisivel": 5422,
+      "pct_invisivel": 6.96
+    },
+    "2021": {
+      "total_docs": 91040,
+      "texto_invisivel": 5468,
+      "pct_invisivel": 6.01
+    },
+    "2022": {
+      "total_docs": 82696,
+      "texto_invisivel": 4121,
+      "pct_invisivel": 4.98
+    },
+    "2023": {
+      "total_docs": 91654,
+      "texto_invisivel": 2340,
+      "pct_invisivel": 2.55
+    },
+    "2024": {
+      "total_docs": 95649,
+      "texto_invisivel": 1755,
+      "pct_invisivel": 1.83
+    },
+    "2025": {
+      "total_docs": 91509,
+      "texto_invisivel": 3389,
+      "pct_invisivel": 3.7
+    },
+    "2026": {
+      "total_docs": 62643,
+      "texto_invisivel": 3094,
+      "pct_invisivel": 4.94
+    }
+  },
+  "top_produtores_texto_invisivel": {
+    "SCAN2PC": 79728,
+    "SL-M4070FR": 35736,
+    "PDFium": 5741,
+    "CamScanner": 2941,
+    "IJ Scan Utility": 2661,
+    "iLovePDF": 2553,
+    "IntSig Information Co., Ltd": 1404,
+    "SCX-5835_5935 Series": 467,
+    "Adobe Acrobat DC Paper Capture Plug-in": 328,
+    "www.ilovepdf.com": 276,
+    "Epson Scan 2": 262,
+    "EPSON Scan": 231,
+    "iText® 5.5.7 ©2000-2015 iText Group NV (AGPL-versi": 152,
+    "iOS Version 14.4.2 (Build 18D70) Quartz PDFContext": 129,
+    "TCPDF 6.0.043 (http://www.tcpdf.org)": 119
+  }
+}

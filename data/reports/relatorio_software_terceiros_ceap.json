@@ -1,0 +1,193 @@
+{
+  "total_documentos_analisados": 1402334,
+  "tempo_execucao_segundos": 104.4,
+  "documentos_com_software_terceiros": {
+    "total": 173766,
+    "porcentagem": 12.39
+  },
+  "detalhe_ilovepdf": {
+    "total": 79585,
+    "porcentagem": 5.68,
+    "por_ano": {
+      "2016": 2,
+      "2017": 1,
+      "2018": 89,
+      "2019": 1436,
+      "2020": 4175,
+      "2021": 7480,
+      "2022": 8731,
+      "2023": 12487,
+      "2024": 14803,
+      "2025": 16316,
+      "2026": 14065
+    },
+    "top_10_subcotas": {
+      "COMBUSTÍVEIS E LUBRIFICANTES.": 23396,
+      "MANUTENÇÃO DE ESCRITÓRIO DE APOIO À ATIVIDADE PARLAMENTAR": 16251,
+      "DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.": 13587,
+      "HOSPEDAGEM ,EXCETO DO PARLAMENTAR NO DISTRITO FEDERAL.": 7602,
+      "SERVIÇO DE TÁXI, PEDÁGIO E ESTACIONAMENTO": 6595,
+      "LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES": 5407,
+      "FORNECIMENTO DE ALIMENTAÇÃO DO PARLAMENTAR": 2305,
+      "PASSAGEM AÉREA - REEMBOLSO": 1467,
+      "PASSAGENS TERRESTRES, MARÍTIMAS OU FLUVIAIS": 1080,
+      "CONSULTORIAS, PESQUISAS E TRABALHOS TÉCNICOS.": 659
+    },
+    "top_10_fornecedores": {
+      "EMPRESA CONCESSIONARIA DE RODOVIAS DO SUL S/A - ECOSUL": 639,
+      "UBER DO BRASIL TECNOLOGIA LTDA.": 574,
+      "LOCALIZA RENT A CAR SA": 400,
+      "TÁXI LEGAL": 383,
+      "SEM PARAR INSTITUIÇÃO DE PAGAMENTO LTDA.": 349,
+      "CEMIG DISTRIBUIÇÃO S.A.": 288,
+      "auto posto bombonato ltda": 266,
+      "CONC. RODOVIAS INTEGRADAS DO SUL": 259,
+      "Companhia Energética de Pernambuco": 257,
+      "LOCAINFO": 255
+    }
+  },
+  "contagem_por_software": {
+    "iLovePDF": 79585,
+    "iText": 33373,
+    "CamScanner / INTSIG": 22768,
+    "wkhtmltopdf": 18903,
+    "PDFsharp": 8543,
+    "FPDF / TCPDF": 3809,
+    "Adobe Scan": 2075,
+    "Online2PDF": 836,
+    "PDF24": 598,
+    "Nitro PDF / Nitro Pro": 586,
+    "CorelDRAW": 396,
+    "Wondershare PDFelement": 362,
+    "Adobe Photoshop": 357,
+    "WhatsApp": 343,
+    "PyPDF / PyPDF2": 269,
+    "Adobe Illustrator": 261,
+    "Microsoft Lens / Office Lens": 226,
+    "Canva": 204,
+    "ReportLab": 176,
+    "Genius Scan": 126,
+    "Adobe InDesign": 99,
+    "CombinePDF / PDFsam": 71,
+    "PDF Candy": 70,
+    "Foxit Editor / PhantomPDF": 59,
+    "Sejda": 52,
+    "Smallpdf": 42,
+    "Soda PDF": 32,
+    "PDFtk": 20,
+    "Clear Scanner": 20,
+    "DocuPub": 9,
+    "Master PDF Editor": 6,
+    "ABBYY FineReader": 1
+  },
+  "contagem_por_grupo": {
+    "Online / Manipuladores Web": 104267,
+    "Bibliotecas / Scripts": 65093,
+    "Apps Móveis / Mensageiros": 2790,
+    "Softwares Gráficos (Edição Visual)": 1113,
+    "Editores Desktop de PDF": 1014
+  },
+  "por_ano_geral": {
+    "2014": {
+      "total_docs": 73326,
+      "software_terceiros": 93,
+      "ilovepdf": 0,
+      "pct_terceiros": 0.13,
+      "pct_ilovepdf": 0.0
+    },
+    "2015": {
+      "total_docs": 188539,
+      "software_terceiros": 253,
+      "ilovepdf": 0,
+      "pct_terceiros": 0.13,
+      "pct_ilovepdf": 0.0
+    },
+    "2016": {
+      "total_docs": 182067,
+      "software_terceiros": 370,
+      "ilovepdf": 2,
+      "pct_terceiros": 0.2,
+      "pct_ilovepdf": 0.0
+    },
+    "2017": {
+      "total_docs": 172223,
+      "software_terceiros": 812,
+      "ilovepdf": 1,
+      "pct_terceiros": 0.47,
+      "pct_ilovepdf": 0.0
+    },
+    "2018": {
+      "total_docs": 87938,
+      "software_terceiros": 812,
+      "ilovepdf": 89,
+      "pct_terceiros": 0.92,
+      "pct_ilovepdf": 0.1
+    },
+    "2019": {
+      "total_docs": 105194,
+      "software_terceiros": 4402,
+      "ilovepdf": 1436,
+      "pct_terceiros": 4.18,
+      "pct_ilovepdf": 1.37
+    },
+    "2020": {
+      "total_docs": 77856,
+      "software_terceiros": 13544,
+      "ilovepdf": 4175,
+      "pct_terceiros": 17.4,
+      "pct_ilovepdf": 5.36
+    },
+    "2021": {
+      "total_docs": 91040,
+      "software_terceiros": 21283,
+      "ilovepdf": 7480,
+      "pct_terceiros": 23.38,
+      "pct_ilovepdf": 8.22
+    },
+    "2022": {
+      "total_docs": 82696,
+      "software_terceiros": 19910,
+      "ilovepdf": 8731,
+      "pct_terceiros": 24.08,
+      "pct_ilovepdf": 10.56
+    },
+    "2023": {
+      "total_docs": 91654,
+      "software_terceiros": 26061,
+      "ilovepdf": 12487,
+      "pct_terceiros": 28.43,
+      "pct_ilovepdf": 13.62
+    },
+    "2024": {
+      "total_docs": 95649,
+      "software_terceiros": 30481,
+      "ilovepdf": 14803,
+      "pct_terceiros": 31.87,
+      "pct_ilovepdf": 15.48
+    },
+    "2025": {
+      "total_docs": 91509,
+      "software_terceiros": 31699,
+      "ilovepdf": 16316,
+      "pct_terceiros": 34.64,
+      "pct_ilovepdf": 17.83
+    },
+    "2026": {
+      "total_docs": 62643,
+      "software_terceiros": 24046,
+      "ilovepdf": 14065,
+      "pct_terceiros": 38.39,
+      "pct_ilovepdf": 22.45
+    }
+  },
+  "indicadores_forenses_adicionais": {
+    "data_modificacao_diferente_criacao": {
+      "total": 85338,
+      "porcentagem": 6.09
+    },
+    "documentos_reparados_xref": {
+      "total": 13155,
+      "porcentagem": 0.94
+    }
+  }
+}
