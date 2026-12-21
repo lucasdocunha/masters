@@ -38,6 +38,8 @@ MODEL_VERSION="${MODEL_VERSION:-qwen25vl_gvqa_$(basename "${CKPT_ROOT}")}"   # r
 
 # Ignora pacotes em ~/.local (ex.: torch/torchaudio cu13 instalados com --user) e usa só os do env conda.
 export PYTHONNOUSERSITE=1
+# vLLM: sobe o EngineCore com spawn (fork quebra porque a CUDA já foi tocada no processo pai).
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
 
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
     source /opt/conda/etc/profile.d/conda.sh

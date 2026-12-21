@@ -24,6 +24,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+# O torch toca na CUDA neste processo antes do vLLM subir o EngineCore; com fork o filho quebra
+# ("Cannot re-initialize CUDA in forked subprocess"). Precisa ser definido antes de importar torch/vLLM.
+os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
+
 _SRC_DIR = str(Path(__file__).resolve().parents[2] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
@@ -229,9 +233,7 @@ class _VllmInferenceEngine:
     ) -> None:
         if enforce_eager:
             os.environ.setdefault("VLLM_TORCH_COMPILE_LEVEL", "0")
-        # A CUDA já é inicializada neste processo (transformers/torch) antes do vLLM subir o EngineCore;
-        # com fork isso quebra ("Cannot re-initialize CUDA in forked subprocess").
-        os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+        print(f"[vllm] VLLM_WORKER_MULTIPROC_METHOD={os.environ.get('VLLM_WORKER_MULTIPROC_METHOD')}", flush=True)
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
         from vllm.lora.request import LoRARequest
