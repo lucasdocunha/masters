@@ -44,6 +44,22 @@ from dados.gvqa.prompts import (
 from dados.gvqa.schema import DEFAULT_MAX_PIXELS, DEFAULT_MIN_PIXELS, QWEN25_FACTOR, smart_resize
 from dados.gvqa.validators import score_nfe_prediction
 
+
+def _patch_transformers_v5_for_vllm() -> None:
+    """Shim: o transformers 5 removeu `all_special_tokens_extended`, que vLLMs antigos ainda leem.
+
+    Fica no nível do módulo para valer também nos subprocessos (spawn) do vLLM.
+    """
+    try:
+        from transformers.tokenization_utils_base import PreTrainedTokenizerBase
+    except Exception:
+        return
+    if "all_special_tokens_extended" not in dir(PreTrainedTokenizerBase):
+        PreTrainedTokenizerBase.all_special_tokens_extended = property(lambda self: list(self.all_special_tokens))
+
+
+_patch_transformers_v5_for_vllm()
+
 FALLBACK_CRITICAL_FIELDS: tuple[str, ...] = (
     "chave_acesso",
     "emit_cnpj_cpf",
