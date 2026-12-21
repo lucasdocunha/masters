@@ -36,6 +36,9 @@ DOWNLOAD_WORKERS="${DOWNLOAD_WORKERS:-8}"
 LIMIT="${LIMIT:-}"
 MODEL_VERSION="${MODEL_VERSION:-qwen25vl_gvqa_$(basename "${CKPT_ROOT}")}"   # rótulo das predições no Label Studio
 
+# Ignora pacotes em ~/.local (ex.: torch/torchaudio cu13 instalados com --user) e usa só os do env conda.
+export PYTHONNOUSERSITE=1
+
 if [[ -f /opt/conda/etc/profile.d/conda.sh ]]; then
     source /opt/conda/etc/profile.d/conda.sh
     conda activate "${CONDA_ENV}"
