@@ -229,6 +229,9 @@ class _VllmInferenceEngine:
     ) -> None:
         if enforce_eager:
             os.environ.setdefault("VLLM_TORCH_COMPILE_LEVEL", "0")
+        # A CUDA já é inicializada neste processo (transformers/torch) antes do vLLM subir o EngineCore;
+        # com fork isso quebra ("Cannot re-initialize CUDA in forked subprocess").
+        os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
         from vllm.lora.request import LoRARequest
