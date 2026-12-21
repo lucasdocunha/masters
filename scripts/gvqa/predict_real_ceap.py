@@ -61,6 +61,43 @@ def _patch_transformers_v5_for_vllm() -> None:
     if "all_special_tokens_extended" not in dir(PreTrainedTokenizerBase):
         PreTrainedTokenizerBase.all_special_tokens_extended = property(lambda self: list(self.all_special_tokens))
 
+    # transformers 5: Qwen2VLImageProcessor(Fast) não expõe mais `min_pixels`/`max_pixels`
+    # (ficam em size["shortest_edge"]/size["longest_edge"]), mas o vLLM 0.10 ainda os lê.
+    import importlib
+
+    def _pixels_prop(attr: str, size_key: str) -> property:
+        def _get(self: Any) -> Any:
+            if f"_shim_{attr}" in self.__dict__:
+                return self.__dict__[f"_shim_{attr}"]
+            size = getattr(self, "size", None)
+            for key in (size_key, attr):
+                try:
+                    value = size[key]
+                except Exception:
+                    value = getattr(size, key, None)
+                if value is not None:
+                    return value
+            return None
+
+        def _set(self: Any, value: Any) -> None:
+            self.__dict__[f"_shim_{attr}"] = value
+
+        return property(_get, _set)
+
+    for modname in (
+        "transformers.models.qwen2_vl.image_processing_qwen2_vl",
+        "transformers.models.qwen2_vl.image_processing_qwen2_vl_fast",
+    ):
+        try:
+            mod = importlib.import_module(modname)
+        except Exception:
+            continue
+        for cls in list(vars(mod).values()):
+            if isinstance(cls, type) and cls.__name__.startswith("Qwen2VLImageProcessor"):
+                for attr, size_key in (("min_pixels", "shortest_edge"), ("max_pixels", "longest_edge")):
+                    if attr not in dir(cls):
+                        setattr(cls, attr, _pixels_prop(attr, size_key))
+
 
 _patch_transformers_v5_for_vllm()
 
