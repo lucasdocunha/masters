@@ -9,11 +9,39 @@ Idempotente: se ``--out-dir/config.json`` já existir (e sem ``--force``), pula.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
+from typing import Any
 
 import torch
 from peft import PeftModel
 from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+
+
+def _fix_rope_scaling(node: Any) -> int:
+    """Remove o conflito `type`/`rope_type` em `rope_scaling` (recursivo). Retorna nº de correções."""
+    fixed = 0
+    if isinstance(node, dict):
+        rs = node.get("rope_scaling")
+        if isinstance(rs, dict) and "type" in rs and "rope_type" in rs and rs["type"] != rs["rope_type"]:
+            # Versões novas do transformers gravam {"type": "mrope", "rope_type": "default", ...};
+            # o vLLM recusa os dois juntos. Mantém o formato original do Qwen2.5-VL (type=mrope + mrope_section).
+            rs.pop("rope_type")
+            fixed += 1
+        for value in node.values():
+            fixed += _fix_rope_scaling(value)
+    return fixed
+
+
+def fix_config_for_vllm(out_dir: Path) -> None:
+    cfg_path = out_dir / "config.json"
+    if not cfg_path.exists():
+        return
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    n = _fix_rope_scaling(cfg)
+    if n:
+        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"[config] rope_scaling ajustado para o vLLM ({n} ocorrência(s)) em {cfg_path}")
 
 
 def main() -> None:
@@ -26,6 +54,7 @@ def main() -> None:
 
     if (args.out_dir / "config.json").exists() and not args.force:
         print(f"Modelo merged já existe em {args.out_dir} (use --force para refazer).")
+        fix_config_for_vllm(args.out_dir)
         return
 
     print(f"Carregando base '{args.base_model}' + adapter '{args.adapter_path}'...")
@@ -44,6 +73,7 @@ def main() -> None:
     proc_src = str(args.adapter_path) if (args.adapter_path / "preprocessor_config.json").exists() else args.base_model
     processor = AutoProcessor.from_pretrained(proc_src, trust_remote_code=True)
     processor.save_pretrained(str(args.out_dir))
+    fix_config_for_vllm(args.out_dir)
     print("Merge concluído com sucesso!")
 
 
