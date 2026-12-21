@@ -18,16 +18,32 @@ from peft import PeftModel
 from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
 
+_ROPE_KEYS = ("rope_scaling", "rope_parameters")
+
+
 def _fix_rope_scaling(node: Any) -> int:
-    """Remove o conflito `type`/`rope_type` em `rope_scaling` (recursivo). Retorna nº de correções."""
+    """Normaliza `rope_scaling` para o formato moderno (recursivo). Retorna nº de correções.
+
+    O config original do Qwen2.5-VL traz {"type": "mrope", "mrope_section": [...]}. O vLLM converte
+    isso em memória para rope_type="default" mas mantém type="mrope"; como `text_config.rope_scaling`
+    e `rope_scaling` são o mesmo dict, a 2ª passada acusa conflito type/rope_type. Gravar só
+    {"rope_type": "default", "mrope_section": [...]} evita isso (o vLLM detecta M-RoPE pelo mrope_section).
+    """
     fixed = 0
     if isinstance(node, dict):
-        rs = node.get("rope_scaling")
-        if isinstance(rs, dict) and "type" in rs and "rope_type" in rs and rs["type"] != rs["rope_type"]:
-            # Versões novas do transformers gravam {"type": "mrope", "rope_type": "default", ...};
-            # o vLLM recusa os dois juntos. Mantém o formato original do Qwen2.5-VL (type=mrope + mrope_section).
-            rs.pop("rope_type")
-            fixed += 1
+        for key in _ROPE_KEYS:
+            rs = node.get(key)
+            if not isinstance(rs, dict):
+                continue
+            before = dict(rs)
+            legacy = rs.pop("type", None)
+            if "rope_type" not in rs and legacy is not None:
+                rs["rope_type"] = legacy
+            if rs.get("rope_type") == "mrope":
+                rs["rope_type"] = "default"
+            if rs != before:
+                print(f"[config] {key}: {before} -> {rs}")
+                fixed += 1
         for value in node.values():
             fixed += _fix_rope_scaling(value)
     return fixed
@@ -42,6 +58,8 @@ def fix_config_for_vllm(out_dir: Path) -> None:
     if n:
         cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"[config] rope_scaling ajustado para o vLLM ({n} ocorrência(s)) em {cfg_path}")
+    else:
+        print(f"[config] rope_scaling já compatível com o vLLM em {cfg_path}")
 
 
 def main() -> None:
