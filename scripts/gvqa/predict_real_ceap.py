@@ -50,9 +50,11 @@ from dados.gvqa.validators import score_nfe_prediction
 
 
 def _patch_transformers_v5_for_vllm() -> None:
-    """Shim: o transformers 5 removeu `all_special_tokens_extended`, que vLLMs antigos ainda leem.
+    """Shims para rodar o vLLM 0.10 (feito para transformers 4.x) com transformers 5.
 
-    Fica no nível do módulo para valer também nos subprocessos (spawn) do vLLM.
+    Cobre o que o caminho Qwen2.5-VL do vLLM lê e o v5 removeu/moveu (auditado; ver preflight_vllm.py):
+    tokenizer.all_special_tokens_extended, image_processor.min_pixels/max_pixels e os campos do LM
+    no config do topo. Fica no nível do módulo para valer também nos subprocessos (spawn) do vLLM.
     """
     try:
         from transformers.tokenization_utils_base import PreTrainedTokenizerBase
@@ -87,16 +89,48 @@ def _patch_transformers_v5_for_vllm() -> None:
     for modname in (
         "transformers.models.qwen2_vl.image_processing_qwen2_vl",
         "transformers.models.qwen2_vl.image_processing_qwen2_vl_fast",
+        "transformers.models.qwen2_vl.image_processing_pil_qwen2_vl",
     ):
         try:
             mod = importlib.import_module(modname)
         except Exception:
             continue
         for cls in list(vars(mod).values()):
-            if isinstance(cls, type) and cls.__name__.startswith("Qwen2VLImageProcessor"):
+            name = getattr(cls, "__name__", "")
+            if isinstance(cls, type) and name.startswith("Qwen2VLImageProcessor") and not name.endswith("Kwargs"):
                 for attr, size_key in (("min_pixels", "shortest_edge"), ("max_pixels", "longest_edge")):
                     if attr not in dir(cls):
                         setattr(cls, attr, _pixels_prop(attr, size_key))
+
+    # transformers 5: Qwen2_5_VLConfig (topo) não expõe mais os campos do LM (hidden_size, vocab_size,
+    # num_hidden_layers, rope_scaling, ...), só o text_config. O vLLM 0.10 monta o Qwen2ForCausalLM com o
+    # config do topo: sem isto quebra em `hidden_size` e, pior, getattr(config, "rope_scaling", None) vira
+    # None em silêncio e desliga o M-RoPE. __getattr__ só roda quando a busca normal falha.
+    def _delegate_to_text_config(self: Any, name: str) -> Any:
+        if name.startswith("__") or name in ("text_config", "vision_config"):
+            raise AttributeError(name)
+        text_cfg = object.__getattribute__(self, "__dict__").get("text_config")
+        if text_cfg is not None and not isinstance(text_cfg, dict):
+            try:
+                return getattr(text_cfg, name)
+            except AttributeError:
+                pass
+            if name == "rope_theta":
+                rope = getattr(text_cfg, "rope_parameters", None) or {}
+                if "rope_theta" in rope:
+                    return rope["rope_theta"]
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+
+    for modname, clsname in (
+        ("transformers.models.qwen2_5_vl.configuration_qwen2_5_vl", "Qwen2_5_VLConfig"),
+        ("transformers.models.qwen2_vl.configuration_qwen2_vl", "Qwen2VLConfig"),
+    ):
+        try:
+            cls = getattr(importlib.import_module(modname), clsname)
+        except Exception:
+            continue
+        if "__getattr__" not in vars(cls):
+            cls.__getattr__ = _delegate_to_text_config
 
 
 _patch_transformers_v5_for_vllm()

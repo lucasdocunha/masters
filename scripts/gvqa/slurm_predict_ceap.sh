@@ -110,6 +110,13 @@ fi
 
 TP_SIZE="${TP_SIZE:-$("${PYTHON_BIN}" -c 'import torch; print(max(1, torch.cuda.device_count()))')}"
 
+# Preflight sem GPU (segundos): confere config/tokenizer/processor contra o que o vLLM lê.
+if [[ "${BACKEND}" == "vllm" && "${SKIP_PREFLIGHT:-0}" != "1" ]]; then
+    echo "=== Preflight vLLM ==="
+    "${PYTHON_BIN}" -u scripts/gvqa/preflight_vllm.py --model "${MERGED_DIR}" || {
+        echo "[erro] preflight falhou; veja acima (SKIP_PREFLIGHT=1 pula)."; exit 1; }
+fi
+
 EXTRA_ARGS=()
 [[ -n "${LIMIT}" ]] && EXTRA_ARGS+=(--limit "${LIMIT}")
 
