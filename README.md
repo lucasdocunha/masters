@@ -23,7 +23,6 @@ masters-data/
 ├── scripts/            entry points (um por etapa)
 │   ├── clustering/     geração de espaços latentes e jobs Slurm
 │   ├── extraction/     extração com LightOnOCR / VLM e benchmarks
-│   ├── validation/     lotes de validação manual (batches/ e triage/)
 │   ├── labeling/       preparação do dataset de rotulagem
 │   └── web/            site, dados do espaço latente e deploy (Vercel)
 ├── tests/              testes unitários (pytest)
@@ -157,7 +156,7 @@ do mesmo navegador salva, e a cada 15 s quando vêm de outro lugar.
 # Depois de git pull (rótulos feitos pelo site): partes -> histórico
 uv run python scripts/labeling/sync_labels.py
 
-# Depois de um script do cluster mudar o histórico (saneamento, confirm_*): histórico -> partes.
+# Depois de um script do cluster mudar o histórico (ex.: importar_nfe_arcface_95.py): histórico -> partes.
 # Só entra o que mudou desde o último commit, então o que veio do site não é revertido.
 uv run python scripts/labeling/sync_labels.py --importar-historico
 
