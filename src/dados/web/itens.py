@@ -203,13 +203,14 @@ def gravar_gz(path: Path, obj: Any) -> int:
 
 def gerar(preds: Path, destino: Path) -> dict[str, Any]:
     """Grava ``index.json.gz`` (uma linha por nota), ``parte_NNN.json.gz`` (itens com caixas) e
-    ``doc_NNN.json.gz`` (demais campos com caixas, baixado só em "Demais infos" e "Tudo").
+    ``doc_NNN.json.gz`` (demais campos com caixas); este e ``oficial.json.gz`` (CNPJ e emissão da Câmara) só
+    são baixados em "Demais infos" e "Tudo".
 
     Os demais campos trazem CPF, endereço e telefone como estão nos PDFs que a Câmara publica; ir para o
     site e o repositório públicos foi decisão do autor (22/12/2026).
     """
     freq = Frequencias(ler_predicoes(preds))
-    notas: dict[str, tuple[list[Any], list[Any], list[Any]]] = {}
+    notas: dict[str, tuple[list[Any], list[Any], list[Any], list[str]]] = {}
     for r in ler_predicoes(preds):
         url = PDF_URL.fullmatch(str(r.get("link_documento") or ""))
         if not url or url[3] != r["doc_id"]:
@@ -226,7 +227,8 @@ def gerar(preds: Path, destino: Path) -> dict[str, Any]:
                 if f.get("label") in CAMPOS and f.get("text"):
                     campos.setdefault(f["label"], [str(f["text"]), *(f.get("bbox_2d") or [])])
             itens.append([campos.get(c, 0) for c in CAMPOS])
-        notas[r["doc_id"]] = (resumo, [r["image_width"], r["image_height"], itens], campos_doc(r))
+        notas[r["doc_id"]] = (resumo, [r["image_width"], r["image_height"], itens], campos_doc(r),
+                             [ceap.get("cnpj_cpf") or "", str(ceap.get("data_emissao") or "")[:10]])
     ordem = sorted(notas)
     random.Random(42).shuffle(ordem)  # ordem aleatória fixa: folhear equivale a amostrar
 
@@ -237,6 +239,7 @@ def gerar(preds: Path, destino: Path) -> dict[str, Any]:
     for i in range(0, len(ordem), POR_PARTE):
         for nome, k in (("parte", 1), ("doc", 2)):
             bytes_ += gravar_gz(destino / f"{nome}_{i // POR_PARTE:03d}.json.gz", [notas[d][k] for d in ordem[i:i + POR_PARTE]])
+    bytes_ += gravar_gz(destino / "oficial.json.gz", [notas[d][3] for d in ordem])
     bytes_ += gravar_gz(destino / "index.json.gz", {
         "campos": CAMPOS, "status": STATUS, "motivos": MOTIVOS, "por_parte": POR_PARTE,
         "notas": [notas[d][0] for d in ordem],

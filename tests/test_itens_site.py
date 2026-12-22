@@ -20,7 +20,7 @@ def nota(doc_id="1", valor="100", **campos):
     return {"doc_id": doc_id, "link_documento": f"https://www.camara.leg.br/cota-parlamentar/documentos/publ/9/2020/{doc_id}.pdf",
             "image_width": 100, "image_height": 200, "doc_fields": [{"label": "dest_cnpj_cpf", "text": "123.456.789-00"}],
             "item_rows": [{"item": 1, "fields": fields}], "parse_meta": {"items_kie": {}},
-            "ceap": {"valor_documento": valor, "fornecedor": "POSTO"}}
+            "ceap": {"valor_documento": valor, "fornecedor": "POSTO", "cnpj_cpf": "1", "data_emissao": "2020-01-02T00:00:00"}}
 
 
 FREQ = Frequencias([nota() for _ in range(100)])
@@ -81,9 +81,10 @@ def test_gerar_separa_itens_dos_demais_campos(tmp_path):
     (preds / "predictions_0.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [nota(), vazia]) + '{"cortada')
     r = gerar(tmp_path, tmp_path / "site")
     assert r["notas"] == 2
-    doc, index, parte = (json.loads(gzip.decompress(p.read_bytes())) for p in sorted((tmp_path / "site").iterdir()))
+    doc, index, oficial, parte = (json.loads(gzip.decompress(p.read_bytes())) for p in sorted((tmp_path / "site").iterdir()))
     pos = [n[0] for n in index["notas"]].index("1")
     assert index["notas"][1 - pos][3] == STATUS.index("sem_itens")
     assert parte[pos][2][0][1] == ["GASOLINA COMUM", 1, 1, 2, 2]
     assert doc[pos][0][:2] == ["dest_cnpj_cpf", "123.456.789-00"]
     assert "123.456" not in json.dumps([index, parte])
+    assert oficial == [["1", "2020-01-02"]] * 2

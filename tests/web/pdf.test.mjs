@@ -46,3 +46,12 @@ test("conexão travada com a Câmara é tentada de novo, no máximo três vezes"
   assert.deepEqual(await run(2), [200, 3]);
   assert.deepEqual(await run(9), [502, 3]);
 });
+
+test("resposta lenta da Câmara não segura a nota: a segunda conexão ganha", async () => {
+  let calls = 0;
+  const t0 = Date.now();
+  const response = await proxyPdf(get(ok), () => (++calls === 1 ? new Promise((r) => setTimeout(() => r(new Response("%PDF-lenta")), 3000)) : Promise.resolve(new Response("%PDF-1.4"))));
+  assert.equal(await response.text(), "%PDF-1.4");
+  assert.equal(calls, 2);
+  assert.ok(Date.now() - t0 < 2000);
+});
