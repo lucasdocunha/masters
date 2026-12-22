@@ -72,7 +72,14 @@ if [[ -n "${HF_HOME:-}" ]]; then
     export HF_HOME
 fi
 
+# Prefere o python do env ativo: se o sbatch saiu de um shell já com o env ativo, o `bash -l` refaz o
+# PATH e o `conda activate` vira no-op, e `python` cairia no base (sem torch).
+if [[ -z "${PYTHON_BIN:-}" && -n "${CONDA_PREFIX:-}" && -x "${CONDA_PREFIX}/bin/python" \
+      && "$(basename "${CONDA_PREFIX}")" == "${CONDA_ENV}" ]]; then
+    PYTHON_BIN="${CONDA_PREFIX}/bin/python"
+fi
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python || command -v python3)}"
+echo "[env] PYTHON_BIN=${PYTHON_BIN}"
 
 # Se final_adapter não existir, tenta o último checkpoint-* gerado pelo Trainer
 if [[ ! -d "${ADAPTER_PATH}" ]]; then
