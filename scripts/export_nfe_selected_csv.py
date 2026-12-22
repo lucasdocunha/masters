@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
 Gera os arquivos CSV detalhados em data/ com as Notas Fiscais Eletrônicas (NF-e) selecionadas:
-1. data/ceap_nfe_selecionadas_novas.csv  (As 2.494 NF-e validadas nesta etapa: 1.568 desktop + 926 site)
-2. data/ceap_nfe_todas_20k.csv           (A base completa de todas as 20.232 NF-e rotuladas)
-3. data/ceap_nfe_selecionadas.csv       (Atalho/cópia com as selecionadas nesta etapa)
+1. data/ceap_nfe_selecionadas.csv               (base completa das NF-e rotuladas)
+2. data/ceap_nfe_selecionadas_lote_recente.csv  (só as validadas na etapa mais recente)
 """
 
 import csv
@@ -150,17 +149,7 @@ def main():
 
     print(f"[OK] {out_selecionadas.name} salvo com {len(all_nfe_ids):,} linhas ({out_selecionadas.stat().st_size / (1024*1024):.2f} MB)")
 
-    # 7. Manter data/ceap_nfe_todas_62k.csv e data/ceap_nfe_todas_20k.csv como sinônimos
-    out_62k = DATA_DIR / "ceap_nfe_todas_62k.csv"
-    import shutil
-    shutil.copyfile(out_selecionadas, out_62k)
-    print(f"[OK] {out_62k.name} salvo com {len(all_nfe_ids):,} linhas.")
-
-    out_todas = DATA_DIR / "ceap_nfe_todas_20k.csv"
-    shutil.copyfile(out_selecionadas, out_todas)
-    print(f"[OK] {out_todas.name} sincronizado com {len(all_nfe_ids):,} linhas.")
-
-    # 8. Guardar lote recente (2.494 docs) em arquivo específico
+    # 7. Guardar lote recente (2.494 docs) em arquivo específico
     out_novas = DATA_DIR / "ceap_nfe_selecionadas_lote_recente.csv"
     with open(out_novas, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)

@@ -781,12 +781,6 @@ def main():
     MODEL_SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), MODEL_SAVE_PATH)
     print(f"   Modelo salvo com sucesso em: {MODEL_SAVE_PATH}")
-    alt_save = BASE_DIR / "ml_backend" / "models" / "metric_projection_head.pt"
-    try:
-        alt_save.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(model.state_dict(), alt_save)
-    except Exception:
-        pass
 
     # 4. Avaliar Separação no Espaço Projetado (128-D)
     model.eval()

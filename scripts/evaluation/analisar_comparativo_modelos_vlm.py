@@ -26,7 +26,7 @@ FILES = {
 
 OUT_JSON = DATA_DIR / "evaluation" / "relatorio_comparativo_modelos_vlm.json"
 OUT_MD = DATA_DIR / "evaluation" / "relatorio_comparativo_modelos_vlm.md"
-CEAP_20K_CSV = DATA_DIR / "ceap_nfe_todas_20k.csv"
+CEAP_NFE_CSV = DATA_DIR / "ceap_nfe_selecionadas.csv"
 
 FIELDS = [
     "numero_nota",
@@ -105,9 +105,9 @@ def main():
         print(f"  -> {len(models_data[name]):,} documentos carregados.")
 
     # 2. Carregar Ground Truth CEAP
-    print(f"\nCarregando Ground Truth de {CEAP_20K_CSV.name}...")
+    print(f"\nCarregando Ground Truth de {CEAP_NFE_CSV.name}...")
     gt = {}
-    with open(CEAP_20K_CSV, "r", encoding="utf-8") as f:
+    with open(CEAP_NFE_CSV, "r", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             gt[r["link_documento"]] = {
                 "doc_id": r["doc_id"],

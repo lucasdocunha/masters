@@ -21,8 +21,6 @@ DEFAULT_TOKEN = os.getenv("VERCEL_TOKEN", "")  # defina no ambiente; nunca versi
 DEFAULT_PROJECT = "ceap-latent-space-3d"
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 WEB_APP_DIR = ROOT_DIR / "web"
-if not WEB_APP_DIR.exists():
-    WEB_APP_DIR = ROOT_DIR / "web_app"
 
 
 def compute_sha1(data: bytes) -> str:
@@ -133,8 +131,6 @@ def load_env():
     env_paths = [
         ROOT_DIR / ".env",
         WEB_APP_DIR / ".env",
-        (ROOT_DIR / ".env"),
-        (ROOT_DIR / "web_app/.env")
     ]
     for ep in env_paths:
         if ep.exists():
