@@ -12,10 +12,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/app.css">
+  <script>try { if (localStorage.getItem("ceap-menu") === "escondido") document.documentElement.classList.add("no-side"); } catch {}</script>
 </head>
 <body>
   <div class="layout">
-    <nav class="side" aria-label="Seções">
+    <nav class="side" id="side" aria-label="Seções">
       <a class="brand" href="#/">CEAP<span>Inspeção de clusterização</span></a>
       <ul>
         <li><a href="#/">Visão geral</a></li>
@@ -33,6 +34,7 @@
       </ul>
       <p class="side-foot" id="build-info"></p>
     </nav>
+    <button class="side-toggle" id="side-toggle" type="button" aria-controls="side"></button>
     <main id="app" class="main" aria-live="polite"><p class="muted">Carregando…</p></main>
   </div>
   <div id="modal" class="modal" hidden>

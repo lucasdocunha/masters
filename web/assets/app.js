@@ -356,6 +356,22 @@ document.getElementById("modal-close").addEventListener("click", () => (document
 document.getElementById("modal").addEventListener("click", (e) => { if (e.target.id === "modal") e.target.hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("modal").hidden = true; });
 
+// Alça que esconde o menu; a escolha vale para as próximas visitas.
+const sideToggle = document.getElementById("side-toggle");
+function labelSide() {
+  const hidden = document.documentElement.classList.contains("no-side");
+  sideToggle.textContent = hidden ? "›" : "‹";
+  sideToggle.title = hidden ? "Mostrar o menu" : "Esconder o menu";
+  sideToggle.setAttribute("aria-label", sideToggle.title);
+  sideToggle.setAttribute("aria-expanded", String(!hidden));
+}
+sideToggle.addEventListener("click", () => {
+  const hidden = document.documentElement.classList.toggle("no-side");
+  try { localStorage.setItem("ceap-menu", hidden ? "escondido" : ""); } catch { /* sem armazenamento: vale só agora */ }
+  labelSide();
+});
+labelSide();
+
 function notFound() { app.innerHTML = `<h1>Não encontrado</h1><p class="sub"><a href="#/">Voltar à visão geral</a></p>`; }
 
 // ---------------------------------------------------------------- roteador

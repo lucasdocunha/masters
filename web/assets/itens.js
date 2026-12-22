@@ -32,6 +32,7 @@ const HEADS = {
 const FIXED = Object.keys(HEADS).slice(0, 14), OPTIONAL = Object.keys(HEADS).slice(14); // opcionais entram por botão
 const COLUMNS_KEY = "ceap-itens-colunas"; // campos que esta pessoa acrescentou e que seguem de uma nota para a outra
 const ZOOM_KEY = "ceap-itens-zoom";
+const LIST_KEY = "ceap-itens-sem-lista";
 const address = (p) => ({ [`${p}_xNome`]: "Nome", [`${p}_cnpj_cpf`]: "CNPJ ou CPF", [`${p}_IE`]: "Inscr. estadual", [`${p}_endereco_logradouro`]: "Endereço",
   [`${p}_endereco_bairro`]: "Bairro", [`${p}_endereco_municipio`]: "Município", [`${p}_endereco_uf`]: "UF", [`${p}_endereco_cep`]: "CEP", [`${p}_fone`]: "Telefone" });
 // rótulos de src/dados/gvqa/schema.py; `rare` = quadro que muitas notas não têm, então o Enter só passa nele se já houver algo
@@ -168,6 +169,7 @@ export function mountItems(app, statusArg, idArg) {
         <div class="it-count"><span id="it-total"></span><button class="link" id="it-csv" type="button">Baixar CSV</button></div>
       </div><div class="it-list"></div></aside>
     <section class="it-view" aria-label="Nota"><div class="it-tools">
+        <button class="btn" id="it-side" type="button"></button>
         <div class="segmented it-modes" role="radiogroup" aria-label="O que rotular">${Object.entries(MODES).map(([k, [name]]) => `<button role="radio" data-mode="${k}" aria-checked="${k === mode}">${name}</button>`).join("")}</div>
         <span id="it-tip"></span><button class="link" id="it-unmark" hidden>Apagar marcação</button>
         <span id="it-pages" class="muted"></span>
@@ -698,6 +700,20 @@ export function mountItems(app, statusArg, idArg) {
     if (sheet) sheet.style.width = `${zoom * 100}%`;
     light("is-hi", keyOf(active), true);
   }));
+  const showList = (hidden) => {
+    $(".it-app").classList.toggle("no-list", hidden);
+    $("#it-side").textContent = hidden ? "›" : "‹";
+    $("#it-side").title = hidden ? "Mostrar a lista de notas" : "Esconder a lista de notas";
+    $("#it-side").setAttribute("aria-label", $("#it-side").title);
+    $("#it-side").setAttribute("aria-expanded", String(!hidden));
+  };
+  showList(readJson(LIST_KEY, false));
+  $("#it-side").addEventListener("click", () => {
+    const hidden = !$(".it-app").classList.contains("no-list");
+    writeJson(LIST_KEY, hidden);
+    showList(hidden);
+    if (!hidden && index) drawList();
+  });
   $("#it-unmark").addEventListener("click", removeBox);
   $("#it-status").addEventListener("change", (e) => { status = e.target.value; if (index) filter(); });
   $("#it-model").addEventListener("change", (e) => { model = e.target.value; if (index) filter(); });

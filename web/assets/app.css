@@ -27,6 +27,11 @@ code,.mono,pre{font-family:var(--mono);font-size:13px}
 .side li a:hover{color:var(--ink);background:var(--surface)}
 .side li a.on{color:var(--ink);background:var(--surface-2)}
 .side-foot{color:var(--muted);font-size:13px;margin:auto 12px 0}
+.side-toggle{position:fixed;z-index:5;top:50%;left:212px;width:20px;height:64px;margin-top:-32px;padding:0;border:1px solid var(--line);border-right:0;border-radius:var(--r-md) 0 0 var(--r-md);background:var(--surface-2);color:var(--ink);font:18px/1 var(--mono);cursor:pointer}
+.side-toggle:hover{color:var(--accent)}
+.no-side .layout{grid-template-columns:minmax(0,1fr)}
+.no-side .side{display:none}
+.no-side .side-toggle{left:0;width:16px;border:1px solid var(--line);border-left:0;border-radius:0 var(--r-md) var(--r-md) 0}
 .main{padding:48px;max-width:1360px;width:100%;min-width:0}
 
 /* Tipo */
@@ -221,6 +226,8 @@ kbd{font-family:var(--mono);font-size:12px;line-height:18px;min-width:20px;paddi
 /* Campos das notas: lista, nota e tabelas lado a lado, na altura da janela */
 .main:has(.it-app){padding:0;max-width:none}
 .it-app{display:grid;grid-template-columns:232px minmax(0,1.05fr) minmax(0,1fr);height:100vh;font-size:14px;line-height:1.45}
+.it-app.no-list{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}
+.it-app.no-list .it-side{display:none!important}
 .it-side,.it-view,.it-panel{display:flex;flex-direction:column;min-width:0;min-height:0}
 .it-side,.it-view{border-right:1px solid var(--line)}
 .it-filters{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
@@ -232,6 +239,7 @@ kbd{font-family:var(--mono);font-size:12px;line-height:18px;min-width:20px;paddi
 .it-list{position:relative;overflow:auto;flex:1}
 .it-list button{display:block;width:100%;padding:8px 12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--muted);font:inherit;text-align:left;cursor:pointer}
 .it-list button:hover{background:var(--surface)}
+.no-side .it-list button{padding-left:20px}
 .it-list button[aria-current]{background:var(--surface-2)}
 .it-list b{display:block;font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it-list small{display:block;font-size:12px}
@@ -243,7 +251,7 @@ kbd{font-family:var(--mono);font-size:12px;line-height:18px;min-width:20px;paddi
 .it-modes{grid-template-columns:repeat(3,auto);background:var(--surface);flex:none}
 .it-modes button{height:28px;padding:0 12px}
 .it-zoom{display:flex;gap:6px;margin-left:auto}
-.it-zoom .btn{width:32px;height:28px;padding:0}
+.it-zoom .btn,#it-side{flex:none;width:32px;height:28px;padding:0}
 .it-page{flex:1;overflow:auto;min-height:0;padding:12px;background:var(--surface)}
 .it-frame{display:block;width:100%;height:100%;border:0}
 .it-wait{margin:16px;color:var(--muted)}
@@ -303,6 +311,7 @@ kbd{font-family:var(--mono);font-size:12px;line-height:18px;min-width:20px;paddi
 @media (max-width:760px){.rot-modes{width:100%}}
 @media (max-width:1180px){
   .it-app{grid-template-columns:200px minmax(0,1fr);grid-template-rows:62vh auto;height:auto}
+  .it-app.no-list{grid-template-columns:minmax(0,1fr)}
   .it-panel{grid-column:1/-1}.it-view{border-right:0}
 }
 @media (max-width:760px){.it-app{display:block}.it-list{max-height:200px}.it-page{height:60vh}}
@@ -317,7 +326,8 @@ kbd{font-family:var(--mono);font-size:12px;line-height:18px;min-width:20px;paddi
   .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:16px 12px 8px}
   .side ul{display:flex;gap:4px;margin:12px 0 0;overflow-x:auto;scrollbar-width:none}
   .side li a{white-space:nowrap;padding:8px 12px}
-  .side-foot{display:none}
+  .side-foot,.side-toggle{display:none}
+  .no-side .side{display:flex}
   .main{padding:24px 16px}
   h1{font-size:28px}
   input[type=search],select{width:100%;max-width:none;min-width:0;flex:1 1 100%}
