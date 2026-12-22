@@ -34,6 +34,13 @@ OUT_DIR="${OUT_DIR:-/datasets/Images/nfe_sinteticas_gvqa/preds_ceap_reais}"
 BATCH_SIZE="${BATCH_SIZE:-24}"
 DOWNLOAD_WORKERS="${DOWNLOAD_WORKERS:-8}"
 LIMIT="${LIMIT:-}"
+CLASSES="${CLASSES:-nfe}"          # coluna `classe` do CSV (NF-e/DANFE: rotuladas + ArcFace >= 0.95)
+ORIGENS="${ORIGENS:-}"             # opcional: filtra `origem_selecao` (vazio = todas)
+LOTE_SIZE="${LOTE_SIZE:-1000}"     # registros por arquivo em OUT_DIR/lotes/shard_XXX/predictions_NNNNN.jsonl
+# Nº de shards fixo: permite reenviar só um shard (ex.: NUM_SHARDS=32 sbatch --array=7 ...) sem mudar a divisão.
+NUM_SHARDS="${NUM_SHARDS:-${SLURM_ARRAY_TASK_COUNT:-1}}"
+SHARD_ID="${SHARD_ID:-${SLURM_ARRAY_TASK_ID:-0}}"
+RENDER_OVERLAYS="${RENDER_OVERLAYS:-10}"
 MODEL_VERSION="${MODEL_VERSION:-qwen25vl_gvqa_$(basename "${CKPT_ROOT}")}"   # rótulo das predições no Label Studio
 
 # Ignora pacotes em ~/.local (ex.: torch/torchaudio cu13 instalados com --user) e usa só os do env conda.
@@ -93,6 +100,14 @@ if [[ ! -d "${ADAPTER_PATH}" ]]; then
     fi
 fi
 
+# Só consolida o resumo de todos os shards (job dependente no fim do array).
+if [[ "${SUMMARIZE_ONLY:-0}" == "1" ]]; then
+    echo "=== Resumo consolidado de ${OUT_DIR}/lotes ==="
+    "${PYTHON_BIN}" -u scripts/gvqa/predict_real_ceap.py --out-dir "${OUT_DIR}" --summarize-all
+    cat "${OUT_DIR}"/lotes/shard_*/failed_downloads.jsonl 2>/dev/null | wc -l | xargs echo "Downloads com falha (todos os shards):"
+    exit 0
+fi
+
 echo "=== [1/2] Merge LoRA + visual.merger ==="
 echo "Inicio: $(date -Iseconds) | Job: ${SLURM_JOB_ID:-local} em $(hostname)"
 nvidia-smi || true
@@ -127,8 +142,8 @@ fi
 EXTRA_ARGS=()
 [[ -n "${LIMIT}" ]] && EXTRA_ARGS+=(--limit "${LIMIT}")
 
-echo "=== [2/2] Inferência em TODAS as NF-es reais via link_documento (${BACKEND}, TP=${TP_SIZE}) ==="
-echo "CSV: ${CSV_PATH} | OUT: ${OUT_DIR}"
+echo "=== [2/2] Inferência nas NF-es reais via link_documento (${BACKEND}, TP=${TP_SIZE}) ==="
+echo "CSV: ${CSV_PATH} | classes: ${CLASSES} | shard ${SHARD_ID}/${NUM_SHARDS} | OUT: ${OUT_DIR}/lotes"
 
 "${PYTHON_BIN}" -u scripts/gvqa/predict_real_ceap.py \
   --model "${MERGED_DIR}" \
@@ -142,7 +157,12 @@ echo "CSV: ${CSV_PATH} | OUT: ${OUT_DIR}"
   --image-format jpg \
   --out-dir "${OUT_DIR}" \
   --enable-qa-fallback \
-  --render-overlays 25 \
+  --render-overlays "${RENDER_OVERLAYS}" \
+  --classes "${CLASSES}" \
+  --origens "${ORIGENS}" \
+  --lote-size "${LOTE_SIZE}" \
+  --shard-id "${SHARD_ID}" \
+  --num-shards "${NUM_SHARDS}" \
   "${EXTRA_ARGS[@]}"
 
 echo "Fim: $(date -Iseconds)"

@@ -399,22 +399,82 @@ def _load_ceap_rows(
     limit: int | None,
     shard_id: int = 0,
     num_shards: int = 1,
-) -> list[dict[str, Any]]:
+    classes: set[str] | None = None,
+    origens: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Lê o CSV, filtra por classe/origem e só então divide em shards (todo shard vê só o filtrado).
+
+    Retorna (linhas do shard, total filtrado em todos os shards).
+    """
     rows: list[dict[str, Any]] = []
+    kept = 0
     with open(csv_path, "r", encoding="utf-8") as f:
-        for idx, row in enumerate(csv.DictReader(f)):
+        for row in csv.DictReader(f):
+            if classes and (row.get("classe") or "").strip().lower() not in classes:
+                continue
+            if origens and (row.get("origem_selecao") or "").strip() not in origens:
+                continue
+            idx = kept
+            kept += 1
             if num_shards > 1 and (idx % num_shards) != shard_id:
                 continue
-            rows.append(row)
-            if limit is not None and len(rows) >= limit:
-                break
-    return rows
+            if limit is None or len(rows) < limit:
+                rows.append(row)
+    return rows, kept
 
 
-def _load_done_ids(jsonl_path: Path) -> set[str]:
+class _LoteWriter:
+    """Grava predições em arquivos de lote (predictions_00000.jsonl, ...) com `lote_size` registros cada.
+
+    Cada execução começa num lote novo (nunca reabre um lote antigo); cada linha vai para o disco na hora.
+    """
+
+    def __init__(self, shard_dir: Path, lote_size: int) -> None:
+        self.shard_dir = shard_dir
+        self.lote_size = max(1, lote_size)
+        shard_dir.mkdir(parents=True, exist_ok=True)
+        existing = sorted(shard_dir.glob("predictions_*.jsonl"))
+        self.next_idx = (int(existing[-1].stem.split("_")[-1]) + 1) if existing else 0
+        self.fh: Any = None
+        self.count = 0
+
+    def write(self, line: str) -> None:
+        if self.fh is None or self.count >= self.lote_size:
+            self.close()
+            path = self.shard_dir / f"predictions_{self.next_idx:05d}.jsonl"
+            self.next_idx += 1
+            self.fh = open(path, "a", encoding="utf-8")
+            self.count = 0
+            print(f"[lote] gravando em {path}", flush=True)
+        self.fh.write(line)
+        self.fh.flush()
+        self.count += 1
+
+    def close(self) -> None:
+        if self.fh is not None:
+            self.fh.close()
+            self.fh = None
+
+
+def _prediction_files(out_dir: Path, shard_dir: Path | None = None) -> list[Path]:
+    """Arquivos de predição de um shard (ou de todos, se shard_dir=None), incluindo o formato antigo."""
+    if shard_dir is not None:
+        files = sorted(shard_dir.glob("predictions_*.jsonl"))
+    else:
+        files = sorted((out_dir / "lotes").glob("shard_*/predictions_*.jsonl"))
+    return files
+
+
+def _load_done_ids(jsonl_paths: list[Path]) -> set[str]:
     done: set[str] = set()
-    if not jsonl_path.exists():
-        return done
+    for jsonl_path in jsonl_paths:
+        if jsonl_path.exists():
+            done |= _load_done_ids_one(jsonl_path)
+    return done
+
+
+def _load_done_ids_one(jsonl_path: Path) -> set[str]:
+    done: set[str] = set()
     with open(jsonl_path, "r", encoding="utf-8") as f:
         for line in f:
             if not line.strip():
@@ -440,29 +500,39 @@ def _save_resized_image(img: Image.Image, dest_path: Path, image_format: str, jp
         img.save(dest_path, format="PNG")
 
 
-def _write_summary(jsonl_path: Path, out_dir: Path, suffix: str = "") -> None:
+def _iter_records(jsonl_paths: list[Path]) -> Any:
+    for jsonl_path in jsonl_paths:
+        with open(jsonl_path, "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # linha truncada por job morto no meio da escrita
+
+
+def _write_summary(jsonl_paths: list[Path], out_dir: Path, suffix: str = "") -> None:
     tiers: Counter = Counter()
+    origens: Counter = Counter()
     total = mod11_ok = key_len_ok = ceap_cnpj = ceap_val = ceap_dt = ceap_total = 0
     scores: list[float] = []
 
-    with open(jsonl_path, "r", encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            rec = json.loads(line)
-            val = rec.get("validation") or {}
-            total += 1
-            tiers[val.get("confidence_tier", "low")] += 1
-            scores.append(float(val.get("score", 0.0)))
-            sefaz = val.get("sefaz_key") or {}
-            key_len_ok += int(bool(sefaz.get("len_ok")))
-            mod11_ok += int(bool(sefaz.get("mod11_valid")))
-            ceap = val.get("ceap_agreement")
-            if ceap:
-                ceap_total += 1
-                ceap_cnpj += int(bool(ceap.get("cnpj_match")))
-                ceap_val += int(bool(ceap.get("valor_match")))
-                ceap_dt += int(bool(ceap.get("data_match")))
+    for rec in _iter_records(jsonl_paths):
+        origens[(rec.get("ceap") or {}).get("origem_selecao", "?")] += 1
+        val = rec.get("validation") or {}
+        total += 1
+        tiers[val.get("confidence_tier", "low")] += 1
+        scores.append(float(val.get("score", 0.0)))
+        sefaz = val.get("sefaz_key") or {}
+        key_len_ok += int(bool(sefaz.get("len_ok")))
+        mod11_ok += int(bool(sefaz.get("mod11_valid")))
+        ceap = val.get("ceap_agreement")
+        if ceap:
+            ceap_total += 1
+            ceap_cnpj += int(bool(ceap.get("cnpj_match")))
+            ceap_val += int(bool(ceap.get("valor_match")))
+            ceap_dt += int(bool(ceap.get("data_match")))
 
     pct = lambda x, n: round((x / n) * 100.0, 2) if n else 0.0
     summary = {
@@ -475,6 +545,8 @@ def _write_summary(jsonl_path: Path, out_dir: Path, suffix: str = "") -> None:
         "ceap_cnpj_acc_pct": pct(ceap_cnpj, ceap_total),
         "ceap_valor_acc_pct": pct(ceap_val, ceap_total),
         "ceap_data_acc_pct": pct(ceap_dt, ceap_total),
+        "origem_selecao": dict(origens),
+        "files": len(jsonl_paths),
     }
     (out_dir / f"validation_summary{suffix}.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -491,6 +563,7 @@ def _write_summary(jsonl_path: Path, out_dir: Path, suffix: str = "") -> None:
         f"Valor=**{summary['ceap_valor_acc_pct']}%** | "
         f"Data=**{summary['ceap_data_acc_pct']}%**\n"
     )
+    md += f"- Origem da seleção: `{dict(origens)}`\n- Arquivos de lote lidos: {len(jsonl_paths)}\n"
     (out_dir / f"validation_summary{suffix}.md").write_text(md, encoding="utf-8")
     print(md)
 
@@ -535,6 +608,13 @@ def main() -> None:
     )
     parser.add_argument("--render-overlays", type=int, default=0, help="Salva N overlays PNG para conferência")
     parser.add_argument("--skip-label-studio-export", action="store_true", help="Pula geração final do label_studio_tasks.json")
+    parser.add_argument("--classes", type=str, default="nfe",
+                        help="Classes do CSV (coluna `classe`) a processar, separadas por vírgula; vazio = todas")
+    parser.add_argument("--origens", type=str, default="",
+                        help="Filtra `origem_selecao` (ex.: arcface_sim_95,base_historica); vazio = todas")
+    parser.add_argument("--lote-size", type=int, default=1000, help="Registros por arquivo de lote")
+    parser.add_argument("--summarize-all", action="store_true",
+                        help="Não infere: consolida o resumo de todos os shards/lotes em out-dir")
     args = parser.parse_args()
 
     out_dir = args.out_dir
@@ -543,19 +623,32 @@ def main() -> None:
     if not args.no_save_images:
         images_dir.mkdir(parents=True, exist_ok=True)
 
-    shard_suffix = f"_shard_{args.shard_id}" if args.num_shards > 1 else ""
-    raw_jsonl = out_dir / f"predictions_raw{shard_suffix}.jsonl"
-    failed_jsonl = out_dir / f"failed_downloads{shard_suffix}.jsonl"
+    if args.summarize_all:
+        files = _prediction_files(out_dir)
+        print(f"[resumo] {len(files)} arquivos de lote em {out_dir / 'lotes'}")
+        _write_summary(files, out_dir)
+        return
+
+    shard_dir = out_dir / "lotes" / f"shard_{args.shard_id:03d}"
+    shard_dir.mkdir(parents=True, exist_ok=True)
+    failed_jsonl = shard_dir / "failed_downloads.jsonl"
     model_version = args.model_version or (
         args.adapter_path.parent.name if args.adapter_path else Path(args.model).name
     )
 
-    rows = _load_ceap_rows(args.csv, limit=args.limit, shard_id=args.shard_id, num_shards=args.num_shards)
-    done_ids = _load_done_ids(raw_jsonl)
+    classes = {c.strip().lower() for c in args.classes.split(",") if c.strip()} or None
+    origens = {o.strip() for o in args.origens.split(",") if o.strip()} or None
+    rows, total_filtrado = _load_ceap_rows(
+        args.csv, limit=args.limit, shard_id=args.shard_id, num_shards=args.num_shards,
+        classes=classes, origens=origens,
+    )
+    done_ids = _load_done_ids(_prediction_files(out_dir, shard_dir))
     pending = [r for r in rows if f"{r['doc_id']}_p1" not in done_ids]
     print(
-        f"Shard {args.shard_id + 1}/{args.num_shards} | CSV: {len(rows)} | "
-        f"Já concluídos: {len(done_ids)} | Pendentes: {len(pending)}"
+        f"Filtro classes={sorted(classes) if classes else 'todas'} origens={sorted(origens) if origens else 'todas'} "
+        f"-> {total_filtrado} docs no total\n"
+        f"Shard {args.shard_id + 1}/{args.num_shards} | Docs do shard: {len(rows)} | "
+        f"Já concluídos: {len(done_ids)} | Pendentes: {len(pending)} | Lotes de {args.lote_size} em {shard_dir}"
     )
 
     if pending:
@@ -572,8 +665,8 @@ def main() -> None:
             )
 
         overlays_left = args.render_overlays
+        fout = _LoteWriter(shard_dir, args.lote_size)
         with (
-            open(raw_jsonl, "a", encoding="utf-8") as fout,
             open(failed_jsonl, "a", encoding="utf-8") as ffail,
             ThreadPoolExecutor(max_workers=max(1, args.download_workers)) as dl_pool,
         ):
@@ -667,7 +760,6 @@ def main() -> None:
                         "ceap": row,
                     }
                     fout.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    fout.flush()
 
                     if overlays_left > 0:
                         _draw_overlay(
@@ -677,39 +769,37 @@ def main() -> None:
                             out_dir / "overlays" / f"{validation['confidence_tier']}_{row['doc_id']}_p1.png",
                         )
                         overlays_left -= 1
+        fout.close()
 
-    if raw_jsonl.exists():
-        _write_summary(raw_jsonl, out_dir, suffix=shard_suffix)
+    shard_files = _prediction_files(out_dir, shard_dir)
+    if shard_files:
+        _write_summary(shard_files, shard_dir)
 
-    if not args.skip_label_studio_export and raw_jsonl.exists():
+    if not args.skip_label_studio_export and shard_files:
         (out_dir / "label_studio_config.xml").write_text(
             build_label_studio_xml(include_item_row=args.include_item_row),
             encoding="utf-8",
         )
         ls_tasks: list[dict[str, Any]] = []
         prefix = args.image_url_prefix.rstrip("/")
-        with open(raw_jsonl, "r", encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                rec = json.loads(line)
-                ls_tasks.append(
-                    prediction_to_ls_task(
-                        doc_id=rec["doc_id"],
-                        page=rec.get("page", 1),
-                        image_url=f"{prefix}/{rec['image_file']}",
-                        img_w=int(rec["image_width"]),
-                        img_h=int(rec["image_height"]),
-                        doc_fields=rec["doc_fields"],
-                        item_rows=rec["item_rows"],
-                        validation=rec["validation"],
-                        model_version=rec.get("model_version", model_version),
-                        ceap_row=rec.get("ceap"),
-                        include_item_row=args.include_item_row,
-                    )
+        for rec in _iter_records(shard_files):
+            ls_tasks.append(
+                prediction_to_ls_task(
+                    doc_id=rec["doc_id"],
+                    page=rec.get("page", 1),
+                    image_url=f"{prefix}/{rec['image_file']}",
+                    img_w=int(rec["image_width"]),
+                    img_h=int(rec["image_height"]),
+                    doc_fields=rec["doc_fields"],
+                    item_rows=rec["item_rows"],
+                    validation=rec["validation"],
+                    model_version=rec.get("model_version", model_version),
+                    ceap_row=rec.get("ceap"),
+                    include_item_row=args.include_item_row,
                 )
+            )
         ls_tasks.sort(key=lambda t: t["predictions"][0]["score"])
-        ls_path = out_dir / f"label_studio_tasks{shard_suffix}.json"
+        ls_path = shard_dir / "label_studio_tasks.json"
         ls_path.write_text(json.dumps(ls_tasks, ensure_ascii=False), encoding="utf-8")
         print(f"Label Studio pronto em {ls_path} ({len(ls_tasks)} tarefas).")
 
