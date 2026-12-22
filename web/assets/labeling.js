@@ -19,18 +19,18 @@ function openChannel(onEvents) {
   return { post: (events) => channel.postMessage({ events }), close: () => channel.close() };
 }
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (n) => Number(n).toLocaleString("pt-BR");
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const fmt = (n) => Number(n).toLocaleString("pt-BR");
 const sim = (n) => Number(n).toFixed(3).replace(".", ",");
 const safeUrl = (url) => (/^https:\/\/www\.camara\.leg\.br\//.test(url ?? "") ? url : null);
 const store = (kind) => (kind === "session" ? sessionStorage : localStorage);
-const readJson = (key, fallback, kind) => { try { return JSON.parse(store(kind).getItem(key)) ?? fallback; } catch { return fallback; } };
-const writeJson = (key, value, kind) => { try { store(kind).setItem(key, JSON.stringify(value)); } catch { /* sem armazenamento */ } };
-const readPassword = () => { try { return sessionStorage.getItem(PASSWORD_KEY); } catch { return null; } };
-const writePassword = (v) => { try { if (v) sessionStorage.setItem(PASSWORD_KEY, v); else sessionStorage.removeItem(PASSWORD_KEY); } catch { /* idem */ } };
+export const readJson = (key, fallback, kind) => { try { return JSON.parse(store(kind).getItem(key)) ?? fallback; } catch { return fallback; } };
+export const writeJson = (key, value, kind) => { try { store(kind).setItem(key, JSON.stringify(value)); } catch { /* sem armazenamento */ } };
+export const readPassword = () => { try { return sessionStorage.getItem(PASSWORD_KEY); } catch { return null; } };
+export const writePassword = (v) => { try { if (v) sessionStorage.setItem(PASSWORD_KEY, v); else sessionStorage.removeItem(PASSWORD_KEY); } catch { /* idem */ } };
 
 // ---------------------------------------------------------------- dados
-async function fetchJsonGz(path, signal, retries = 2) {
+export async function fetchJsonGz(path, signal, retries = 2) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const response = await fetch(path, { signal, cache: "no-cache" });
@@ -91,7 +91,7 @@ async function send(changes, signal) {
   return { ok: true, commit: body.commit, applied: body.applied ?? [] };
 }
 
-function passwordForm(onSaved) {
+export function passwordForm(onSaved) {
   const form = document.createElement("form");
   form.className = "rot-pass";
   form.innerHTML = `<label for="rot-pass">Senha de edição</label>
@@ -106,7 +106,7 @@ function passwordForm(onSaved) {
 }
 
 let pdfjs = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   pdfjs ??= import(/* @vite-ignore */ `${PDFJS}/pdf.min.mjs`).then((lib) => {
     lib.GlobalWorkerOptions.workerSrc = `${PDFJS}/pdf.worker.min.mjs`;
     return lib;
@@ -158,6 +158,7 @@ function shell(index, active, cls, extra = "") {
       <nav class="segmented rot-modes" aria-label="Modo">
         <a href="#/rotular/${esc(cls)}" aria-current="${active === "documento"}">Documento</a>
         <a href="#/pasta/${esc(cls)}" aria-current="${active === "pasta"}">Pasta</a>
+        <a href="#/itens">Itens</a>
       </nav>
     </div>
     ${index.espaco?.endsWith("-3d") ? `<div class="notice rot-preview">Prévia: ranking calculado nas coordenadas 3D do site. Rode <code>scripts/labeling/build_review_queues.py</code> no cluster para usar os embeddings 128-D.</div>` : ""}

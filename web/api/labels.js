@@ -19,15 +19,15 @@ export const SPAN = 25000;
 export const PDF_URL = /^https:\/\/www\.camara\.leg\.br\/cota-parlamentar\/documentos\/publ\/\d+\/\d{4}\/\d+\.pdf$/;
 const STATUS = "rotulado";
 const MAX_POINT = 1339677;
-const RETRIES = 3;
+export const RETRIES = 3;
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };
-const reply = (status, body, headers = JSON_HEADERS) => new Response(JSON.stringify(body), { status, headers });
+export const reply = (status, body, headers = JSON_HEADERS) => new Response(JSON.stringify(body), { status, headers });
 // O GET é consultado pelo site a cada 15 s: o CDN guarda 5 s para limitar as chamadas ao GitHub (~720/h),
 // não importa quantas pessoas estejam com o site aberto.
-const LIST_HEADERS = { "Content-Type": "application/json", "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=10" };
+export const LIST_HEADERS = { "Content-Type": "application/json", "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=10" };
 
 const digest = (value) => createHash("sha256").update(String(value)).digest();
-const samePassword = (given, expected) => timingSafeEqual(digest(given), digest(expected));
+export const samePassword = (given, expected) => timingSafeEqual(digest(given), digest(expected));
 const paths = (env) => ({
   dir: (env.LABELS_DIR || "data/rotulos").replace(/\/+$/, ""),
   log: env.LABELS_LOG_PATH || "data/labeling/correcoes_site.csv",
@@ -229,6 +229,6 @@ export async function listLabels(env, store) {
   }
 }
 
-const storeFor = (env) => (env.GITHUB_TOKEN && env.GITHUB_REPO ? githubStore(env) : null);
+export const storeFor = (env) => (env.GITHUB_TOKEN && env.GITHUB_REPO ? githubStore(env) : null);
 export const GET = () => listLabels(process.env, storeFor(process.env));
 export const POST = (request) => saveLabels(request, process.env, storeFor(process.env));

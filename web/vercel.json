@@ -1,6 +1,7 @@
 {
   "version": 2,
   "cleanUrls": true,
+  "regions": ["gru1"],
   "rewrites": [
     {
       "source": "/(.*)",
@@ -68,8 +69,11 @@
       "maxDuration": 60,
       "memory": 2048
     },
+    "api/itens.js": {
+      "maxDuration": 60
+    },
     "api/pdf.js": {
-      "maxDuration": 20
+      "maxDuration": 30
     }
   }
 }

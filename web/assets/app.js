@@ -233,6 +233,14 @@ async function pageLabelingMode(mode, cls, queue) {
     : labeling.mountDocMode(app, review, [...classes, ...names.filter((n) => !classes.includes(n)), "_unmapped"], cls, queue);
 }
 
+async function pageItems(status, id) {
+  setTitle("Itens das notas");
+  const { mountItems } = await import("./itens.js");
+  if (!location.hash.startsWith("#/itens")) return;
+  app.classList.add("is-wide");
+  leaveLabeling = mountItems(app, status, id);
+}
+
 async function pageLabeling() {
   setTitle("Tarefas");
   const [m, ds, latent] = await Promise.all([getModels(), getDataset(), load("data/latent/index.json")]);
@@ -361,6 +369,7 @@ const ROUTES = [
   [/^rotulagem$/, () => pageLabeling()],
   [/^rotular(?:\/([a-z_]+))?(?:\/([a-z]+))?$/, (m) => pageLabelingMode("documento", m[1], m[2])],
   [/^pasta(?:\/([a-z_]+))?$/, (m) => pageLabelingMode("pasta", m[1])],
+  [/^itens(?:\/([a-z_]+))?(?:\/(\d+))?$/, (m) => pageItems(m[1], m[2])],
   [/^resultados$/, () => pageResults()],
   [/^modelos$/, () => pageModels()],
   [/^logs$/, () => pageLogs()],

@@ -32,3 +32,17 @@ test("redirecionamento, erro, não-PDF e arquivo grande não passam", async () =
   assert.equal((await proxyPdf(get(ok), pdf(`%PDF-${"x".repeat(MAX_BYTES)}`))).status, 413);
   assert.equal((await proxyPdf(get(ok), async () => { throw new Error("rede"); })).status, 502);
 });
+
+test("conexão travada com a Câmara é tentada de novo, no máximo três vezes", async () => {
+  const url = "https://www.camara.leg.br/cota-parlamentar/documentos/publ/1/2020/5.pdf";
+  const run = async (failures) => {
+    let calls = 0;
+    const response = await proxyPdf(new Request(`http://x/api/pdf?url=${encodeURIComponent(url)}`), async () => {
+      if (++calls <= failures) throw new Error("timeout");
+      return new Response("%PDF-1.4");
+    });
+    return [response.status, calls];
+  };
+  assert.deepEqual(await run(2), [200, 3]);
+  assert.deepEqual(await run(9), [502, 3]);
+});
