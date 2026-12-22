@@ -132,6 +132,37 @@ def _patch_transformers_v5_for_vllm() -> None:
         if "__getattr__" not in vars(cls):
             cls.__getattr__ = _delegate_to_text_config
 
+    # transformers >= 5.2x: ProcessorMixin.validate_inputs recusa texto com <|image_pad|>/<|video_pad|>
+    # sem a imagem/vídeo correspondente. O vLLM 0.10 (com cache multimodal) tokeniza todo prompt assim
+    # (_apply_hf_processor_text_only) e espera os placeholders intactos, como no v4. Só a validação
+    # ignora os placeholders das modalidades ausentes; a tokenização segue com o texto original.
+    try:
+        from transformers.processing_utils import ProcessorMixin
+    except Exception:
+        ProcessorMixin = None  # type: ignore[assignment]
+    orig_validate = getattr(ProcessorMixin, "validate_inputs", None)
+    if orig_validate is not None and not getattr(orig_validate, "_vllm_shim", False):
+
+        def validate_inputs(self: Any, images: Any = None, text: Any = None, videos: Any = None,
+                            audio: Any = None, **kwargs: Any) -> Any:
+            if text is not None:
+                absent = [
+                    tok for tok, data in (
+                        (getattr(self, "image_token", None), images),
+                        (getattr(self, "video_token", None), videos),
+                        (getattr(self, "audio_token", None), audio),
+                    ) if isinstance(tok, str) and tok and data is None
+                ]
+                samples = [text] if isinstance(text, str) else text
+                if absent and isinstance(samples, list) and all(isinstance(s, str) for s in samples):
+                    for tok in absent:
+                        samples = [s.replace(tok, "") for s in samples]
+                    text = samples[0] if isinstance(text, str) else samples
+            return orig_validate(self, images=images, text=text, videos=videos, audio=audio, **kwargs)
+
+        validate_inputs._vllm_shim = True  # type: ignore[attr-defined]
+        ProcessorMixin.validate_inputs = validate_inputs
+
 
 _patch_transformers_v5_for_vllm()
 
@@ -321,7 +352,7 @@ class _VllmInferenceEngine:
             enforce_eager=enforce_eager,
             enable_lora=adapter_path is not None,
             max_lora_rank=64,
-            limit_mm_per_prompt={"image": 1},
+            limit_mm_per_prompt={"image": 1, "video": 0},  # sem vídeo: o transformers 5 recusa o <|video_pad|> sem vídeo que o vLLM 0.10 manda no profiling
             mm_processor_kwargs={"min_pixels": min_pixels, "max_pixels": max_pixels},
             trust_remote_code=True,
         )

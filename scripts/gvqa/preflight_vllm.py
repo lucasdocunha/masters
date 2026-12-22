@@ -114,6 +114,24 @@ def main() -> None:
         rh, rw = smart_resize(h, w, factor=patch * merge, min_pixels=ip.min_pixels, max_pixels=ip.max_pixels)
         check((gh, gw) == (rh // patch, rw // patch), f"{w}x{h}: grid HF {gh}x{gw} == vLLM {rh // patch}x{rw // patch}")
 
+    # as duas chamadas que o vLLM 0.10 faz no processor HF:
+    #   a) só texto, com placeholder e SEM imagem (_apply_hf_processor_text_only, usado com o cache multimodal)
+    #   b) texto + imagem (profiling e requests): o HF expande o placeholder em grid/merge² tokens
+    pad_id = cfg.image_token_id
+    placeholder = "<|vision_start|><|image_pad|><|vision_end|>"
+    try:
+        ids = proc(text=[placeholder], return_tensors="pt")["input_ids"][0].tolist()
+        check(ids.count(pad_id) == 1, f"processor só-texto: placeholder intacto ({ids.count(pad_id)} <|image_pad|>)")
+    except Exception as e:
+        check(False, f"processor só-texto (como o vLLM chama) falhou: {type(e).__name__}: {e}")
+    try:
+        out = proc(text=[placeholder], images=[Image.new("RGB", (1240, 1754), "white")], return_tensors="pt")
+        _, gh, gw = (int(x) for x in out["image_grid_thw"][0])
+        n = out["input_ids"][0].tolist().count(pad_id)
+        check(n == gh * gw // merge**2, f"processor texto+imagem: {n} <|image_pad|> == grid {gh}x{gw}/{merge}²")
+    except Exception as e:
+        check(False, f"processor texto+imagem falhou: {type(e).__name__}: {e}")
+
     # 4) nomes dos pesos (formato que o hf_to_vllm_mapper do vLLM conhece)
     index = Path(args.model) / "model.safetensors.index.json"
     if index.exists():
