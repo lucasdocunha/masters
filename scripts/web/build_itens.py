@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gera ``web/data/itens/`` (página "Itens das notas") a partir das predições GVQA.
+"""Gera ``web/data/itens/`` (página "Campos das notas") a partir das predições GVQA.
 
     uv run python scripts/web/build_itens.py
 """

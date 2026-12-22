@@ -1,6 +1,6 @@
 // Itens anotados no site, gravados direto no git: cada envio é um commit que acrescenta uma linha a
-// data/labeling/itens_site.jsonl, no formato de `item_rows` das predições (label, text, bbox_2d em pixels da
-// página 1). A nota pode ter várias linhas; vale a última.
+// data/labeling/itens_site.jsonl, no formato de `item_rows` e `doc_fields` das predições (label, text, bbox_2d em
+// pixels da página 1). A linha traz só a parte anotada; de cada parte vale a última linha da nota.
 import { Conflict, LIST_HEADERS, reply, RETRIES, samePassword, storeFor } from "./labels.js";
 
 export const FIELDS = ["codigo", "descricao", "ncm", "cst", "cfop", "unidade", "qtd", "vunit", "vtotal",
@@ -11,44 +11,67 @@ export const MAX_ROWS = 200;
 export const MAX_TEXT = 300;
 const MAX_SIDE = 20000;
 const pathOf = (env) => env.ITEMS_LOG_PATH || "data/labeling/itens_site.jsonl";
+export const MAX_DOC = 150;
+const DOC_LABEL = /^[\p{L}\p{N}][\p{L}\p{N}_ .%/()-]{0,59}$/u; // nomes de src/dados/gvqa/schema.py ou criados no site
 const USER = /^[\p{L}\p{N} ._-]{2,40}$/u;
 const side = (n) => Number.isInteger(n) && n > 0 && n <= MAX_SIDE;
 
 // Devolve { error } ou { record } já limpo (só o que o formato prevê).
 export function parseAnnotation(body) {
-  const { id, width, height, rows } = body ?? {};
+  const { id, width, height, rows, doc } = body ?? {};
   if (typeof id !== "string" || !/^[0-9]{1,12}$/.test(id)) return { error: "Documento inválido." };
   if (!side(width) || !side(height)) return { error: "Tamanho da página inválido." };
-  if (!Array.isArray(rows) || rows.length > MAX_ROWS) return { error: `No máximo ${MAX_ROWS} itens por nota.` };
-  const itemRows = [];
+  if (rows === undefined && doc === undefined) return { error: "Nada para gravar." };
+  const record = { doc_id: id, image_width: width, image_height: height };
   const custom = new Set();
-  for (const row of rows) {
-    if (!Array.isArray(row)) return { error: "Item inválido." };
-    const seen = new Set();
-    const fields = [];
-    for (const f of row) {
-      const known = FIELDS.includes(f?.label);
-      if (!known && (typeof f?.label !== "string" || !CUSTOM.test(f.label) || f.label !== f.label.trim())) return { error: "Campo inválido." };
-      if (seen.has(f.label)) return { error: "Campo repetido." };
-      seen.add(f.label);
-      if (!known) custom.add(f.label);
-      if (custom.size > MAX_CUSTOM) return { error: `No máximo ${MAX_CUSTOM} colunas novas por nota.` };
-      if (typeof f.text !== "string" || f.text.length > MAX_TEXT) return { error: `Texto inválido em ${f.label}.` };
-      const text = f.text.replace(/\s+/g, " ").trim();
-      if (!text) continue;
-      const field = { label: f.label, text };
-      if (f.bbox != null) {
-        const b = f.bbox;
-        const ok = Array.isArray(b) && b.length === 4 && b.every((n) => Number.isInteger(n) && n >= 0)
-          && b[0] < b[2] && b[1] < b[3] && b[2] <= width && b[3] <= height;
-        if (!ok) return { error: `Marcação inválida em ${f.label}.` };
-        field.bbox_2d = b;
-      }
-      fields.push(field);
+  const itemLabel = (label) => {
+    if (FIELDS.includes(label)) return null;
+    if (!CUSTOM.test(label)) return "Campo inválido.";
+    custom.add(label);
+    return custom.size > MAX_CUSTOM ? `No máximo ${MAX_CUSTOM} colunas novas por nota.` : null;
+  };
+  if (rows !== undefined) {
+    if (!Array.isArray(rows) || rows.length > MAX_ROWS) return { error: `No máximo ${MAX_ROWS} itens por nota.` };
+    record.item_rows = [];
+    for (const row of rows) {
+      const { error, fields } = parseFields(row, width, height, itemLabel);
+      if (error) return { error };
+      if (fields.length) record.item_rows.push({ item: record.item_rows.length + 1, fields });
     }
-    if (fields.length) itemRows.push({ item: itemRows.length + 1, fields });
   }
-  return { record: { doc_id: id, image_width: width, image_height: height, item_rows: itemRows } };
+  if (doc !== undefined) {
+    if (!Array.isArray(doc) || doc.length > MAX_DOC) return { error: `No máximo ${MAX_DOC} campos por nota.` };
+    const { error, fields } = parseFields(doc, width, height, (label) => (DOC_LABEL.test(label) ? null : "Campo inválido."));
+    if (error) return { error };
+    record.doc_fields = fields;
+  }
+  return { record };
+}
+
+function parseFields(list, width, height, checkLabel) {
+  if (!Array.isArray(list)) return { error: "Item inválido." };
+  const seen = new Set();
+  const fields = [];
+  for (const f of list) {
+    if (typeof f?.label !== "string" || f.label !== f.label.trim()) return { error: "Campo inválido." };
+    const error = checkLabel(f.label);
+    if (error) return { error };
+    if (seen.has(f.label)) return { error: "Campo repetido." };
+    seen.add(f.label);
+    if (typeof f.text !== "string" || f.text.length > MAX_TEXT) return { error: `Texto inválido em ${f.label}.` };
+    const text = f.text.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const field = { label: f.label, text };
+    if (f.bbox != null) {
+      const b = f.bbox;
+      const ok = Array.isArray(b) && b.length === 4 && b.every((n) => Number.isInteger(n) && n >= 0)
+        && b[0] < b[2] && b[1] < b[3] && b[2] <= width && b[3] <= height;
+      if (!ok) return { error: `Marcação inválida em ${f.label}.` };
+      field.bbox_2d = b;
+    }
+    fields.push(field);
+  }
+  return { fields };
 }
 
 export function latest(text) {
@@ -57,7 +80,7 @@ export function latest(text) {
     if (!line.trim()) continue;
     try {
       const r = JSON.parse(line);
-      byDoc.set(r.doc_id, r);
+      byDoc.set(r.doc_id, { ...byDoc.get(r.doc_id), ...r });
     } catch { /* linha estragada à mão não derruba as outras */ }
   }
   return [...byDoc.values()];
@@ -84,9 +107,10 @@ export async function saveItems(request, env, store, now = Date.now) {
       const text = (await store.read(path, parent)) ?? "";
       const base = text && !text.endsWith("\n") ? `${text}\n` : text;
       const [tree, sha] = await Promise.all([store.treeOf(parent), store.blob(`${base}${JSON.stringify(saved)}\n`)]);
-      const n = saved.item_rows.length;
+      const n = saved.item_rows?.length;
+      const what = [saved.item_rows && `itens (${n})`, saved.doc_fields && `demais infos (${saved.doc_fields.length})`].filter(Boolean).join(" e ");
       const commit = await store.commit(
-        `rotulagem(site): itens da nota ${saved.doc_id} (${n} ${n === 1 ? "item" : "itens"})`,
+        `rotulagem(site): nota ${saved.doc_id}, ${what}`,
         await store.tree(tree, [{ path, sha }]), parent,
       );
       await store.advance(commit);

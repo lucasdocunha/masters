@@ -234,7 +234,7 @@ async function pageLabelingMode(mode, cls, queue) {
 }
 
 async function pageItems(status, id) {
-  setTitle("Itens das notas");
+  setTitle("Campos das notas");
   const { mountItems } = await import("./itens.js");
   if (!location.hash.startsWith("#/itens")) return;
   app.classList.add("is-wide");

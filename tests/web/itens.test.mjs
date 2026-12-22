@@ -49,7 +49,7 @@ test("grava no formato das predições: sem campo vazio, sem item vazio, com a m
     ts: 1234, user: "Ana P.", doc_id: "5", image_width: 1000, image_height: 1400,
     item_rows: [{ item: 1, fields: [{ label: "descricao", text: "GASOLINA COMUM", bbox_2d: [10, 20, 200, 40] }, { label: "unidade", text: "LT" }] }],
   });
-  assert.match(gh.commits[gh.state.head].message, /^rotulagem\(site\): itens da nota 5 \(1 item\)/);
+  assert.match(gh.commits[gh.state.head].message, /^rotulagem\(site\): nota 5, itens \(1\)$/);
   assert.ok(!file(gh).includes("senha"));
 });
 
@@ -101,4 +101,23 @@ test("aceita os campos de imposto e colunas criadas por quem anota", async () =>
   const row = [["bc_icms", "100,00"], ["aliq_icms", "18"], ["vipi", "0,00"], ["aliq_ipi", "0"], ["Número do lote (%)", "A-1"]].map(([label, text]) => ({ label, text }));
   assert.equal((await saveItems(post({ ...good, rows: [row] }), env, gh)).status, 201);
   assert.deepEqual(JSON.parse(file(gh)).item_rows[0].fields, row);
+});
+
+test("itens e demais infos são partes separadas: gravar uma não apaga a outra", async () => {
+  const gh = fakeGithub();
+  const { rows, ...base } = good;
+  const doc = [{ label: "emit_xNome", text: "POSTO", bbox: [1, 1, 50, 9] }, { label: "dup_numero_venc_valor_2", text: "001" }, { label: "dest_IE", text: "" }];
+  assert.equal((await saveItems(post(good), env, gh, () => 1)).status, 201);
+  assert.equal((await saveItems(post({ ...base, doc }), env, gh, () => 2)).status, 201);
+  assert.match(gh.commits[gh.state.head].message, /nota 5, demais infos \(2\)$/);
+  assert.ok(!("item_rows" in JSON.parse(file(gh).trim().split("\n")[1])));
+  const [saved] = (await (await listItems(env, gh)).json()).annotations;
+  assert.equal(saved.item_rows.length, 1);
+  assert.deepEqual(saved.doc_fields, [{ label: "emit_xNome", text: "POSTO", bbox_2d: [1, 1, 50, 9] }, { label: "dup_numero_venc_valor_2", text: "001" }]);
+  assert.equal((await saveItems(post({ ...good, doc }), env, gh, () => 3)).status, 201);
+  const before = gh.state.head;
+  for (const bad of [undefined, "x", [{ label: "a:b", text: "1" }], [{ label: "__proto__", text: "1" }], [doc[0], doc[0]], Array.from({ length: 151 }, (_, i) => ({ label: `c${i}`, text: "1" }))]) {
+    assert.equal((await saveItems(post({ ...base, doc: bad }), env, gh)).status, 400);
+  }
+  assert.equal(gh.state.head, before);
 });

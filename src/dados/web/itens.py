@@ -1,4 +1,4 @@
-"""Qualidade dos itens previstos pelo GVQA e os dados da página "Itens das notas" do site.
+"""Qualidade dos itens previstos pelo GVQA e os dados da página "Campos das notas" do site.
 
 As regras olham só a tabela de produtos. A referência externa é o ``valor_documento`` oficial da Câmara,
 que não vem do modelo. Elas acham erros prováveis; não substituem a leitura do PDF.
@@ -16,6 +16,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+from dados.gvqa.schema import ALL_KNOWN_DOC_FIELDS
 from dados.gvqa.validators import parse_br_number
 
 CAMPOS = ["codigo", "descricao", "ncm", "cst", "cfop", "unidade", "qtd", "vunit", "vtotal", "vicms"]
@@ -29,6 +30,12 @@ TEXTUAIS = ["falta_descricao", "descricao_so_numeros", "codigo_anp_na_descricao"
 MOTIVOS = NUMERICOS + TEXTUAIS
 PDF_URL = re.compile(r"https://www\.camara\.leg\.br/cota-parlamentar/documentos/publ/(\d+)/(\d{4})/(\d+)\.pdf")
 POR_PARTE = 200
+MAX_TEXTO = 300  # o mesmo limite de api/itens.js
+
+# O modelo escreve alguns rótulos em caixa baixa ou com nome parecido; o site usa os nomes do schema.
+ROTULOS_DOC = {f.lower(): f for f in ALL_KNOWN_DOC_FIELDS} | {
+    f"{p}_{curto}": f"{p}_endereco_{longo}" for p in ("emit", "dest", "entrega", "retirada")
+    for curto, longo in (("xender", "logradouro"), ("xmun", "municipio"))}
 
 
 def digitos(s: Any) -> str:
@@ -163,6 +170,21 @@ def modelo(r: dict[str, Any]) -> str:
     return chave[20:22] if len(chave) == 44 and chave[20:22] in ("55", "65") else ""
 
 
+def campos_doc(r: dict[str, Any]) -> list[list[Any]]:
+    """``[rótulo, texto, x0, y0, x1, y1]`` de cada campo fora dos itens; rótulo repetido ganha ``_2``, ``_3``…"""
+    vistos: Counter[str] = Counter()
+    campos = []
+    for f in r["doc_fields"]:
+        texto = " ".join(str(f.get("text") or "").split())[:MAX_TEXTO]
+        if not texto:
+            continue
+        cru = re.sub(r"[^\w .%/()-]", "_", str(f["label"])).strip()
+        rotulo = ROTULOS_DOC.get(cru.lower(), cru)[:50]
+        vistos[rotulo] += 1
+        campos.append([rotulo if vistos[rotulo] == 1 else f"{rotulo}_{vistos[rotulo]}", texto, *(f.get("bbox_2d") or [])])
+    return campos
+
+
 def ler_predicoes(preds: Path) -> Iterator[dict[str, Any]]:
     for path in sorted(preds.glob("lotes/shard_*/predictions_*.jsonl")):
         with open(path, encoding="utf-8") as f:
@@ -180,13 +202,14 @@ def gravar_gz(path: Path, obj: Any) -> int:
 
 
 def gerar(preds: Path, destino: Path) -> dict[str, Any]:
-    """Grava ``index.json.gz`` (uma linha por nota) e ``parte_NNN.json.gz`` (itens com caixas).
+    """Grava ``index.json.gz`` (uma linha por nota), ``parte_NNN.json.gz`` (itens com caixas) e
+    ``doc_NNN.json.gz`` (demais campos com caixas, baixado só em "Demais infos" e "Tudo").
 
-    Só vão para o site os itens e o que a Câmara já publica sobre a despesa: nada de CPF, endereço ou
-    outros campos do documento previstos pelo modelo.
+    Os demais campos trazem CPF, endereço e telefone como estão nos PDFs que a Câmara publica; ir para o
+    site e o repositório públicos foi decisão do autor (22/12/2026).
     """
     freq = Frequencias(ler_predicoes(preds))
-    notas: dict[str, tuple[list[Any], list[Any]]] = {}
+    notas: dict[str, tuple[list[Any], list[Any], list[Any]]] = {}
     for r in ler_predicoes(preds):
         url = PDF_URL.fullmatch(str(r.get("link_documento") or ""))
         if not url or url[3] != r["doc_id"]:
@@ -203,7 +226,7 @@ def gerar(preds: Path, destino: Path) -> dict[str, Any]:
                 if f.get("label") in CAMPOS and f.get("text"):
                     campos.setdefault(f["label"], [str(f["text"]), *(f.get("bbox_2d") or [])])
             itens.append([campos.get(c, 0) for c in CAMPOS])
-        notas[r["doc_id"]] = (resumo, [r["image_width"], r["image_height"], itens])
+        notas[r["doc_id"]] = (resumo, [r["image_width"], r["image_height"], itens], campos_doc(r))
     ordem = sorted(notas)
     random.Random(42).shuffle(ordem)  # ordem aleatória fixa: folhear equivale a amostrar
 
@@ -212,7 +235,8 @@ def gerar(preds: Path, destino: Path) -> dict[str, Any]:
         velho.unlink()
     bytes_ = 0
     for i in range(0, len(ordem), POR_PARTE):
-        bytes_ += gravar_gz(destino / f"parte_{i // POR_PARTE:03d}.json.gz", [notas[d][1] for d in ordem[i:i + POR_PARTE]])
+        for nome, k in (("parte", 1), ("doc", 2)):
+            bytes_ += gravar_gz(destino / f"{nome}_{i // POR_PARTE:03d}.json.gz", [notas[d][k] for d in ordem[i:i + POR_PARTE]])
     bytes_ += gravar_gz(destino / "index.json.gz", {
         "campos": CAMPOS, "status": STATUS, "motivos": MOTIVOS, "por_parte": POR_PARTE,
         "notas": [notas[d][0] for d in ordem],

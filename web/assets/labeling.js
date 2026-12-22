@@ -158,7 +158,7 @@ function shell(index, active, cls, extra = "") {
       <nav class="segmented rot-modes" aria-label="Modo">
         <a href="#/rotular/${esc(cls)}" aria-current="${active === "documento"}">Documento</a>
         <a href="#/pasta/${esc(cls)}" aria-current="${active === "pasta"}">Pasta</a>
-        <a href="#/itens">Itens</a>
+        <a href="#/itens">Campos</a>
       </nav>
     </div>
     ${index.espaco?.endsWith("-3d") ? `<div class="notice rot-preview">Prévia: ranking calculado nas coordenadas 3D do site. Rode <code>scripts/labeling/build_review_queues.py</code> no cluster para usar os embeddings 128-D.</div>` : ""}

@@ -2,7 +2,15 @@ import copy
 import gzip
 import json
 
-from dados.web.itens import STATUS, Frequencias, classificar, gerar, motivos, numero
+from dados.web.itens import (
+    STATUS,
+    Frequencias,
+    campos_doc,
+    classificar,
+    gerar,
+    motivos,
+    numero,
+)
 
 
 def nota(doc_id="1", valor="100", **campos):
@@ -55,16 +63,27 @@ def test_erros_de_texto_vistos_nas_notas():
         assert status == "valores_ok" and motivo in m, campos
 
 
-def test_gerar_nao_publica_campos_do_documento(tmp_path):
+def test_campos_do_documento_usam_os_nomes_do_schema():
+    fields = [("total_vprod", "10,00"), ("emit_xEnder", "RUA  A"), ("emit_endereco_logradouro", "RUA B"), ("dest_IE", " "),
+              ("emit_cnpj_cpf:dest_cnpj_cpf", "1"), ("dest_xNome", "x" * 400)]
+    r = {"doc_fields": [{"label": k, "text": v, "bbox_2d": [1, 2, 3, 4]} for k, v in fields]}
+    campos = campos_doc(r)
+    assert campos[0] == ["total_vProd", "10,00", 1, 2, 3, 4]
+    assert [c[0] for c in campos] == ["total_vProd", "emit_endereco_logradouro", "emit_endereco_logradouro_2",
+                                      "emit_cnpj_cpf_dest_cnpj_cpf", "dest_xNome"]
+    assert campos[1][1] == "RUA A" and len(campos[-1][1]) == 300
+
+
+def test_gerar_separa_itens_dos_demais_campos(tmp_path):
     preds = tmp_path / "lotes/shard_000"
     preds.mkdir(parents=True)
     vazia = nota("2") | {"item_rows": []}
     (preds / "predictions_0.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [nota(), vazia]) + '{"cortada')
     r = gerar(tmp_path, tmp_path / "site")
     assert r["notas"] == 2
-    textos = [gzip.decompress(p.read_bytes()).decode() for p in sorted((tmp_path / "site").iterdir())]
-    assert not any("123.456" in t for t in textos)
-    index, parte = map(json.loads, textos)
+    doc, index, parte = (json.loads(gzip.decompress(p.read_bytes())) for p in sorted((tmp_path / "site").iterdir()))
     pos = [n[0] for n in index["notas"]].index("1")
     assert index["notas"][1 - pos][3] == STATUS.index("sem_itens")
     assert parte[pos][2][0][1] == ["GASOLINA COMUM", 1, 1, 2, 2]
+    assert doc[pos][0][:2] == ["dest_cnpj_cpf", "123.456.789-00"]
+    assert "123.456" not in json.dumps([index, parte])
